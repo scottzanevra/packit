@@ -236,7 +236,7 @@
     const pw = $("#accPw").value;
     if (view === "new") {
       const p = nameProblem(n); if (p) return say(p);
-      if (key === FB.adminKey) return say("Someone already has that username. Try another one!");
+      if (key === FB.adminKey || (FB.adminAliases || []).includes(key)) return say("Someone already has that username. Try another one!");
       if (pw.length < 6) return say("The password needs 6 or more characters.");
       if (pw !== $("#accPw2").value) return say("The two passwords don't match.");
       busy = true; say("Checking nobody else has it…", true);
@@ -247,7 +247,7 @@
         busy = false; return fbEnter(key, n, user, true);
       } catch (e) { console.warn(e); busy = false; return say(fbErr(e)); }
     }
-    const adminTyped = key === "admin" || key === "administrator", k = adminTyped ? FB.adminKey : key;
+    const adminTyped = key === "admin" || key === "administrator" || (FB.adminAliases || []).includes(key), k = adminTyped ? FB.adminKey : key;
     if (!pw) return say("Type your password.");
     busy = true; say("Logging in…", true);
     try { const user = await fbSignIn(k, pw, { claim: true }); busy = false; return fbEnter(k, adminTyped ? FB.adminName : n, user); }
@@ -321,6 +321,8 @@
     let user = null; try { user = await fbUser(key); } catch {}
     if (user && key === FB.adminKey && !adminOkFor(key)) { try { await fbApp(key).auth().signOut(); } catch {} user = null; }
     if (!user) { unlockKey = key; view = "unlock"; note = ""; return render(); }
+    // Pick up a new username (e.g. the admin renamed someone) from the online account
+    try { const s = await fbDbOf(fbApp(key)).doc("accounts/" + key).get(), nm = s.exists && s.data().name, a = findAcc(key); if (nm && a && a.name !== nm) saveAcc({ ...a, name: String(nm) }); } catch {}
     beginNow(key);
   }
   function beginNow(key) {

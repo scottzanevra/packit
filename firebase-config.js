@@ -10,5 +10,6 @@ window.PACKIT_FIREBASE = {
     appId: "1:131004187383:web:79ed4d6f495446f07489f2"
   },
   adminKey: "oliverbenji",
-  adminName: "OliverBenji"
+  adminName: "OMGWforever",
+  adminAliases: ["omgwforever", "oliverbenji"]
 };
