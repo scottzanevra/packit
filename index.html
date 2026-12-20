@@ -673,6 +673,11 @@ body.abTurbo .screen{animation:abBounce .3s linear infinite}
 .aeParts{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px;margin-bottom:8px}
 .aeRow{display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--dim)}.aeRow .ain{width:100%;flex:none;min-height:38px}
 .accEditor .arow{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+
+/* 💎 gems and diamonds */
+.gemPill{padding:4px 10px;min-height:32px;font-size:14px;border-color:#7af3ff;white-space:nowrap}
+.swapCard{max-width:440px}.swapRow{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center;padding:10px;margin:8px 0;border:1px solid var(--line,#2a3a66);border-radius:12px}
+.swapRow small{color:var(--dim)}.swapRow .btn{grid-column:1/-1}
 </style>
 </head>
 <body>
@@ -738,7 +743,7 @@ body.abTurbo .screen{animation:abBounce .3s linear infinite}
     <div class="menuTop">
       <button class="avBtn player" aria-label="Edit your avatar"><span class="myAv"></span><span><b class="myName"></b><small>Edit avatar</small></span></button>
       <button class="btn gold" id="adminBtn" hidden><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>Admin</button>
-      <span class="menuPet" id="menuPet" hidden></span><span class="coins"><i></i><b class="coinsVal">0</b> coins</span>
+      <span class="menuPet" id="menuPet" hidden></span><span class="coins"><i></i><b class="coinsVal">0</b> coins</span><button class="btn gemPill" type="button" aria-label="Gems and diamonds: swap for coins">💎 <b class="gemsVal">0</b> 💠 <b class="diaVal">0</b></button>
       <button class="btn pri" id="shopBtn"><svg viewBox="0 0 24 24"><path d="M3 4h2l2.4 11h10.2L20 8H6.3"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/></svg>Shop</button>
     </div>
     <div class="hubRow">
@@ -798,7 +803,7 @@ body.abTurbo .screen{animation:abBounce .3s linear infinite}
 </div>
 <div class="overlay" id="shop" hidden>
   <div class="card" role="dialog" aria-modal="true" aria-labelledby="shopT">
-    <div class="shopHead"><h2 id="shopT">Shop</h2><span class="coins"><i></i><b class="coinsVal">0</b> coins</span><button class="btn icon" id="shopClose" aria-label="Close shop"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="shopHead"><h2 id="shopT">Shop</h2><span class="coins"><i></i><b class="coinsVal">0</b> coins</span><button class="btn gemPill" type="button" aria-label="Gems and diamonds: swap for coins">💎 <b class="gemsVal">0</b> 💠 <b class="diaVal">0</b></button><button class="btn icon" id="shopClose" aria-label="Close shop"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <p class="muted" style="margin:6px 0 0">Earn coins for every square you pack: 1 on Easy, 3 on Medium, 5 on Hard, 10 on Extreme. Spend them on power-ups, backpacks, pets, keychains, win effects and titles.</p>
     <div class="tabs" id="shopTabs"></div>
     <input id="styleSearch" type="search" placeholder="Search…" aria-label="Search this shop tab" autocomplete="off">
@@ -924,10 +929,10 @@ body.abTurbo .screen{animation:abBounce .3s linear infinite}
 </div>
 <canvas id="fx"></canvas>
 
-<script src="engine.js?v=2026-12-20-34"></script>
-<script src="art.js?v=2026-12-20-34"></script>
-<script src="pets.js?v=2026-12-20-34"></script>
-<script src="avatar.js?v=2026-12-20-34"></script>
-<script src="admin.js?v=2"></script><script src="boot.js?v=2026-12-20-34"></script>
+<script src="engine.js?v=2026-12-20-35"></script>
+<script src="art.js?v=2026-12-20-35"></script>
+<script src="pets.js?v=2026-12-20-35"></script>
+<script src="avatar.js?v=2026-12-20-35"></script>
+<script src="admin.js?v=2"></script><script src="boot.js?v=2026-12-20-35"></script>
 </body>
 </html>
