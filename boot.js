@@ -65,11 +65,68 @@
     if (!raw.get("packit.lastAcc", "")) raw.set("packit.lastAcc", key);
   })();
 
-  /* ---------------- cloud (only at the online version (coming soon)) ---------------- */
+  /* ---------------- the website's online database (Firebase) ---------------- */
+  // Each player signs in to their own copy of the Firebase app, so two tabs can be two players,
+  // and each stays signed in on this device until they log out.
+  const FB = window.PACKIT_FIREBASE && window.firebase && !window.claude ? window.PACKIT_FIREBASE : null;
+  const fbEmail = k => `${k}@${FB.config.authDomain}`;
+  const fbApp = k => { const n = "p_" + k; return firebase.apps.find(a => a.name === n) || firebase.initializeApp(FB.config, n); };
+  const fbDbOf = app => { const d = app.firestore(); if (!d.__set) { try { d.settings({ ignoreUndefinedProperties: true, merge: true }); } catch {} d.__set = 1; } return d; };
+  const fbUser = k => new Promise(res => { const a = fbApp(k).auth(); const off = a.onAuthStateChanged(u => { off(); res(u); }); });
+  const fbShared = () => fbDbOf(firebase.apps.find(a => a.name === "[DEFAULT]") || firebase.initializeApp(FB.config));
+  const adminOkFor = k => { const ok = raw.get("packit.adminOk", null); return !!(ok && ok.key === k && ok.until > Date.now()); };
+  const fbErr = e => {
+    const c = (e && e.code) || "";
+    if (/email-already-in-use/.test(c)) return "Someone already has that username. Try another one!";
+    if (/invalid-credential|wrong-password|user-not-found|invalid-login/.test(c)) return "Wrong username or password.";
+    if (/weak-password/.test(c)) return "The password needs 6 or more characters.";
+    if (/too-many-requests/.test(c)) return "Too many tries. Wait a few minutes and try again.";
+    if (/network-request-failed/.test(c)) return "No internet. Check your connection and try again.";
+    if (/operation-not-allowed|configuration-not-found/.test(c)) return "Logins aren't switched on in Firebase yet (Authentication → Email/Password).";
+    if (/permission-denied/.test(c)) return "The online database said no. The admin needs to paste the security rules in Firebase.";
+    return "Something went wrong. Try again.";
+  };
+  // The website admin's first time online: their Firebase password is the admin password they already have.
+  async function adminPwOk(pw) {
+    const loc = raw.get("packit.adminpwLocal", null), cfg = window.PACKIT_ADMIN, rec = loc && loc.hash ? loc : cfg;
+    if (!rec || !rec.hash || !window.crypto || !crypto.subtle) return false;
+    try { return (await hashPw(pw, unb64(rec.salt), rec.iter || 150000)) === rec.hash; } catch { return false; }
+  }
+  // Sign in as one player. New players get made; players from before go online with a new password.
+  async function fbSignIn(key, pw, { create = false, claim = false } = {}) {
+    const auth = fbApp(key).auth(), em = fbEmail(key);
+    if (create) return (await auth.createUserWithEmailAndPassword(em, pw)).user;
+    try { return (await auth.signInWithEmailAndPassword(em, pw)).user; }
+    catch (e) {
+      if (!/invalid-credential|wrong-password|user-not-found|invalid-login/.test(e.code || "") || !claim) throw e;
+      if (key === FB.adminKey && !(await adminPwOk(pw))) throw e;
+      try { return (await auth.createUserWithEmailAndPassword(em, pw)).user; }
+      catch (e2) { if (/email-already-in-use/.test(e2.code || "")) throw e; throw e2; }
+    }
+  }
+  // After signing in: make sure the account is listed online, then start the game for this player.
+  async function fbEnter(key, name, user, isNew) {
+    const d = fbDbOf(fbApp(key));
+    let a = null; try { const s = await d.doc("accounts/" + key).get(); a = s.exists ? s.data() : null; } catch {}
+    if (!a) { a = { name, cuid: user.uid, at: Date.now() }; await d.doc("accounts/" + key).set(a); }
+    if (key === FB.adminKey) raw.set("packit.adminOk", { key, until: Date.now() + 864e5 });
+    const old = findAcc(key);
+    saveAcc({ ...(old || {}), key, name: a.name || name, at: (old && old.at) || a.at || Date.now(), fresh: !!isNew || !!(old && old.fresh) });
+    beginNow(key);
+  }
+  function fbClaude(key, user) {
+    const d = fbDbOf(fbApp(key)), admin = user.email === fbEmail(FB.adminKey);
+    PackAcc.fb = true; PackAcc.fbAuth = fbApp(key).auth(); PackAcc.fbAdmin = admin;
+    window.claude = { fb: true, use: async n => n === "db" ? d : n === "user" ? { id: async () => user.uid, isOwner: async () => admin } : null };
+  }
+  let unlockKey = "";
+
+  /* ---------------- cloud (the online version (coming soon), or Firebase on the website) ---------------- */
   let cloudP = null;
   function cloud() {
     if (cloudP) return cloudP;
     cloudP = (async () => {
+      if (FB) { try { return { db: fbShared(), cuid: "" }; } catch { return null; } }
       if (!window.claude || !window.claude.use) return null;
       try {
         const timeout = new Promise(r => setTimeout(() => r(null), 12000));
@@ -97,6 +154,12 @@
         ${list.length ? `<div class="accList">${list.map(a => { const c = ctl[a.key] || {}; const here = openElsewhere(a.key);
           return `<button class="accP" data-acc="${esc(a.key)}"${c.paused ? " disabled" : ""}><b>${esc(a.name)}</b><small>${c.paused ? "⏸️ Paused by the admin" : here ? "🟢 Playing in another tab" : a.admin ? "👑 Admin" : "Tap to play"}</small></button>`; }).join("")}</div>` : `<p class="muted">No players on this device yet.</p>`}
         <div class="accBtns"><button class="btn pri big" data-view="new">✨ New player</button><button class="btn" data-view="login">🔑 Log in with a username</button></div>${TIP}`;
+    } else if (view === "unlock") {
+      const a = findAcc(unlockKey) || { name: unlockKey }, isAdm = FB && unlockKey === FB.adminKey;
+      body = `<h2>🔑 ${isAdm ? "Admin log in" : "Log in"}</h2><p class="muted">Type the password for <b>${esc(a.name)}</b>.${isAdm ? " Your admin password works here." : " First time online? Make up a password (6 or more characters). Your coins and things on this device come with you."}</p>
+        <input id="ulPw" class="ain" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password">
+        <p class="accCheck" id="accCheck" aria-live="polite"></p>
+        <div class="accBtns"><button class="btn pri big" data-ulgo="1">Log in</button><button class="btn" data-view="pick">← Back</button></div>`;
     } else if (view === "adminpw") {
       body = `<h2>👑 Admin log in</h2><p class="muted">Type the admin password to play as <b>${esc(adm.name)}</b> with admin powers.</p>
         <input id="admPw" class="ain" type="password" autocomplete="current-password" placeholder="Admin password" aria-label="Admin password">
@@ -107,13 +170,15 @@
     } else {
       const isNew = view === "new";
       body = `<h2>${isNew ? "✨ New player" : "🔑 Log in"}</h2>
-        <p class="muted">${isNew ? "Make up a username. Don't use your real name. It must be one nobody else has, and it has to be friendly." : "Type the username of a player you made before on this Claude account. Are you the admin? Type <b>admin</b>."}</p>
+        <p class="muted">${isNew ? "Make up a username. Don't use your real name. It must be one nobody else has, and it has to be friendly." : (FB ? "Type your username and password. This works on any phone, iPad or computer. Are you the admin? Type <b>admin</b>." : "Type the username of a player you made before on this Claude account. Are you the admin? Type <b>admin</b>.")}</p>
         <input id="accName" class="ain" maxlength="16" autocomplete="off" spellcheck="false" placeholder="e.g. NeonPacker42" aria-label="Username">
+        ${FB ? `<input id="accPw" class="ain" type="password" autocomplete="${isNew ? "new-password" : "current-password"}" placeholder="${isNew ? "Make a password (6 or more characters)" : "Password"}" aria-label="Password">${isNew ? `<input id="accPw2" class="ain" type="password" autocomplete="new-password" placeholder="Type the password again" aria-label="Type the password again">` : ""}` : ""}
         <p class="accCheck" id="accCheck" aria-live="polite"></p>
         <div class="accBtns"><button class="btn pri big" data-go="1">${isNew ? "Make my player" : "Log in"}</button><button class="btn" data-view="pick">← Back</button></div>`;
     }
     o.innerHTML = `<div class="card accCard" role="dialog" aria-modal="true">${body}</div>`;
     if ($("#admPw")) setTimeout(() => $("#admPw").focus(), 30);
+    if ($("#ulPw")) setTimeout(() => $("#ulPw").focus(), 30);
     const inp = $("#accName"); if (inp) { inp.oninput = () => liveCheck(inp.value); setTimeout(() => inp.focus(), 30); }
     if (view === "pick") markPaused();
   }
@@ -133,6 +198,7 @@
   async function go() {
     if (busy) return; const n = tidy($("#accName").value), key = keyOf(n);
     if (!n) return say("Type a username.");
+    if (FB) return fbGo(n, key);
     if (view === "new") {
       const p = nameProblem(n); if (p) return say(p);
       if (findAcc(key)) return say("You already have a player called that. Go back and tap it.");
@@ -165,6 +231,34 @@
       if (st.exists && st.data().paused) return say("⏸️ That player is paused by the admin.");
       saveAcc({ key, name: a.name || n, at: a.at || Date.now() }); begin(key);
     } catch { say("Couldn't check that. Try again."); }
+  }
+  async function fbGo(n, key) {
+    const pw = $("#accPw").value;
+    if (view === "new") {
+      const p = nameProblem(n); if (p) return say(p);
+      if (key === FB.adminKey) return say("Someone already has that username. Try another one!");
+      if (pw.length < 6) return say("The password needs 6 or more characters.");
+      if (pw !== $("#accPw2").value) return say("The two passwords don't match.");
+      busy = true; say("Checking nobody else has it…", true);
+      try {
+        const s = await fbShared().doc("accounts/" + key).get();
+        if (s.exists) { busy = false; return say("Someone already has that username. Try another one!"); }
+        const user = await fbSignIn(key, pw, { create: true });
+        busy = false; return fbEnter(key, n, user, true);
+      } catch (e) { console.warn(e); busy = false; return say(fbErr(e)); }
+    }
+    const adminTyped = key === "admin" || key === "administrator", k = adminTyped ? FB.adminKey : key;
+    if (!pw) return say("Type your password.");
+    busy = true; say("Logging in…", true);
+    try { const user = await fbSignIn(k, pw, { claim: true }); busy = false; return fbEnter(k, adminTyped ? FB.adminName : n, user); }
+    catch (e) { console.warn(e); busy = false; return say(fbErr(e)); }
+  }
+  async function unlockGo() {
+    if (busy) return; const pw = $("#ulPw").value, a = findAcc(unlockKey) || { name: unlockKey };
+    if (!pw) return say("Type your password.");
+    busy = true; say("Logging in…", true);
+    try { const user = await fbSignIn(unlockKey, pw, { claim: pw.length >= 6 }); busy = false; return fbEnter(unlockKey, a.name, user); }
+    catch (e) { console.warn(e); busy = false; return say(fbErr(e)); }
   }
   let adm = null, admFails = 0, admLock = 0;
   async function adminLogin() {
@@ -215,14 +309,23 @@
     const v = e.target.closest("[data-view]"); if (v) { view = v.dataset.view; note = ""; return render(); }
     if (e.target.closest("[data-go]")) return go();
     if (e.target.closest("[data-admgo]")) return adminGo();
+    if (e.target.closest("[data-ulgo]")) return unlockGo();
     if (e.target.closest("[data-admforgot]") && adm) { sessionStorage.setItem("packit.gateForgot", "1"); return enterAdmin(false); }
   }
-  function onKey(e) { if (e.key === "Enter" && e.target.id === "accName") go(); if (e.key === "Enter" && e.target.id === "admPw") adminGo(); }
+  function onKey(e) { if (e.key === "Enter" && (e.target.id === "accName" || e.target.id === "accPw" || e.target.id === "accPw2")) go(); if (e.key === "Enter" && e.target.id === "ulPw") unlockGo(); if (e.key === "Enter" && e.target.id === "admPw") adminGo(); }
 
   /* ---------------- start the game as one player ---------------- */
   let started = false;
-  function begin(key) {
+  async function begin(key) {
+    if (!FB || started) return beginNow(key);
+    let user = null; try { user = await fbUser(key); } catch {}
+    if (user && key === FB.adminKey && !adminOkFor(key)) { try { await fbApp(key).auth().signOut(); } catch {} user = null; }
+    if (!user) { unlockKey = key; view = "unlock"; note = ""; return render(); }
+    beginNow(key);
+  }
+  function beginNow(key) {
     const a = findAcc(key); if (!a) return;
+    if (FB && !started) { const u = fbApp(key).auth().currentUser; if (u) fbClaude(key, u); else { unlockKey = key; view = "unlock"; return render(); } }
     if (started) { tab.set(key); raw.set("packit.lastAcc", key); location.reload(); return; }
     started = true; tab.set(key); raw.set("packit.lastAcc", key);
     Object.assign(PackAcc, { key: a.key, name: a.name, at: a.at || 0, legacy: !!a.legacy, fresh: !!a.fresh });
@@ -235,6 +338,7 @@
   }
   function logout() {
     if (PackAcc.key) raw.del("packit.open." + PackAcc.key);
+    if (PackAcc.fbAdmin && PackAcc.fbAuth) { raw.del("packit.adminOk"); PackAcc.fbAuth.signOut().catch(() => {}); }
     tab.set(""); raw.set("packit.lastAcc", ""); location.reload();
   }
 
@@ -251,6 +355,7 @@
   const newCode = () => { const r = crypto.getRandomValues(new Uint8Array(12)); let c = ""; r.forEach((x, i) => { c += CODE_ABC[x % CODE_ABC.length]; if (i === 3 || i === 7) c += "-"; }); return c; };
   const cleanCode = c => String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   function adminGate(db, cuid) {
+    if (PackAcc.fb) return Promise.resolve(!!PackAcc.fbAdmin);
     if (gateP) return gateP;
     const ok = raw.get("packit.adminOk", null);
     if (ok && ok.key === PackAcc.key && ok.until > Date.now()) return Promise.resolve(true);
@@ -373,6 +478,7 @@
     raw.set("packit.accounts", accounts().filter(a => a.key !== key)); raw.del("packit.open." + key);
     if (raw.get("packit.adminOk", {}).key === key) raw.del("packit.adminOk");
     if (db && cuid) for (const d of ["save", "codes", "friends"]) { try { await db.doc(`data/users/${cuid}/${d}_${key}`).delete(); } catch {} }
+    if (PackAcc.fbAuth && PackAcc.fbAuth.currentUser) { try { await PackAcc.fbAuth.currentUser.delete(); } catch { try { await PackAcc.fbAuth.signOut(); } catch {} } }
     tab.set(""); raw.set("packit.lastAcc", "");
     const o = overlay();
     o.innerHTML = `<div class="card accCard" role="dialog" aria-modal="true"><h2>🗑️ Account deleted</h2><p>The admin deleted <b>${esc(PackAcc.name)}</b>, so its coins and things are gone.</p><div class="accBtns"><button class="btn pri" id="accSwitch">OK</button></div></div>`;
