@@ -278,6 +278,23 @@ h1,h2,.num{font-family:Orbitron,"Exo 2",sans-serif}
 @media (prefers-reduced-motion:reduce){.mv{animation:none!important}}
 
 .btn.gold{border-color:#ffd23d;color:#ffd23d}
+.chatCard{width:min(560px,96vw);height:min(720px,90vh);display:flex;flex-direction:column;text-align:left;padding:18px 16px}
+.chatTabs{display:flex;gap:8px;margin:4px 0 8px;flex-wrap:wrap}.chatTabs .btn{flex:1}
+#chatBody{flex:1;display:flex;flex-direction:column;min-height:0}
+.chatWho{margin:0 0 6px;color:var(--dim)}
+.chatList{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:8px 4px;border-radius:14px;background:rgba(4,8,20,.45)}
+.msg{position:relative;max-width:78%;padding:8px 12px 6px;border-radius:16px;overflow-wrap:anywhere}
+.msg p{margin:0;font-size:16px;line-height:1.35}.msg small{display:block;opacity:.6;font-size:11px;margin-top:2px}
+.msg.me{align-self:flex-end;text-align:right;background:linear-gradient(135deg,rgba(46,242,255,.35),rgba(255,79,216,.35));border:1px solid rgba(46,242,255,.5);border-bottom-right-radius:4px}
+.msg.them{align-self:flex-start;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.14);border-bottom-left-radius:4px}
+.msg.them b{display:block;font-size:12px;color:var(--cy);margin-bottom:2px}
+.chatDel{position:absolute;top:-8px;right:-8px;border:0;background:rgba(4,8,20,.85);border-radius:50%;width:26px;height:26px;cursor:pointer;font-size:12px}
+.chatEmpty{margin:auto;text-align:center}
+.chatForm{display:flex;gap:8px;margin-top:8px}
+.chatRule{font-size:12px;margin:6px 0 0}
+.chatPeople{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:6px}
+.chatPerson{display:flex;flex-direction:column;align-items:flex-start;text-align:left;width:100%}.chatPerson small{opacity:.7;font-size:12px}
+.chatBadge{display:inline-block;min-width:20px;margin-left:6px;padding:0 6px;border-radius:10px;background:#ff3b6b;color:#fff;font-size:12px;line-height:20px;text-align:center}.chatBadge[hidden]{display:none}
 .ain{min-height:44px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:rgba(4,8,20,.6);color:var(--ink);font:16px "Exo 2",sans-serif;min-width:0;flex:1}
 .ain:focus{outline:2px solid var(--cy);outline-offset:1px}
 select.ain{flex:0 1 260px}
@@ -770,6 +787,7 @@ body.abTurbo .screen{animation:abBounce .3s linear infinite}
       <button class="btn gold" id="adminBtn" hidden><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>Admin</button>
       <span class="menuPet" id="menuPet" hidden></span><span class="coins"><i></i><b class="coinsVal">0</b> coins</span><button class="btn gemPill" type="button" aria-label="Gems and diamonds: swap for coins">💎 <b class="gemsVal">0</b> 💠 <b class="diaVal">0</b></button>
       <button class="btn pri" id="shopBtn"><svg viewBox="0 0 24 24"><path d="M3 4h2l2.4 11h10.2L20 8H6.3"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/></svg>Shop</button>
+      <button class="btn pri chatBtn" id="chatBtn" aria-label="Chat">💬 Chat<span class="chatBadge" hidden></span></button>
     </div>
     <div class="hubRow">
       <button class="hubTile" data-hub="social">👥<b>Play with others</b><small>Friends, VS, Top 100, codes</small></button>
@@ -879,6 +897,13 @@ body.abTurbo .screen{animation:abBounce .3s linear infinite}
     <div id="featBody" class="featBody"></div>
   </div>
 </div>
+<div class="overlay" id="chatOv" hidden>
+  <div class="card chatCard" role="dialog" aria-modal="true" aria-labelledby="chatT">
+    <div class="shopHead"><h2 id="chatT">💬 Chat</h2><button class="btn icon" id="chatClose" aria-label="Close chat">✕</button></div>
+    <div class="chatTabs"><button class="btn" id="chatAll">🌍 Talk to everyone</button><button class="btn" id="chatPeople">👥 Chat to a player<span class="chatBadge" hidden></span></button></div>
+    <div id="chatBody"></div>
+  </div>
+</div>
 <div class="overlay" id="ranksOv" hidden>
   <div class="card" role="dialog" aria-modal="true" aria-labelledby="ranksT">
     <div class="shopHead"><h2 id="ranksT">🏅 All ranks</h2><button class="btn icon" id="ranksClose" aria-label="Close ranks">✕</button></div>
@@ -955,10 +980,10 @@ body.abTurbo .screen{animation:abBounce .3s linear infinite}
 </div>
 <canvas id="fx"></canvas>
 
-<script src="engine.js?v=2026-12-20-53"></script>
-<script src="art.js?v=2026-12-20-53"></script>
-<script src="pets.js?v=2026-12-20-53"></script>
-<script src="avatar.js?v=2026-12-20-53"></script>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script><script src="firebase-config.js?v=1"></script><script src="admin.js?v=2"></script><script src="boot.js?v=2026-12-20-53"></script>
+<script src="engine.js?v=2026-12-20-54"></script>
+<script src="art.js?v=2026-12-20-54"></script>
+<script src="pets.js?v=2026-12-20-54"></script>
+<script src="avatar.js?v=2026-12-20-54"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script><script src="firebase-config.js?v=1"></script><script src="admin.js?v=2"></script><script src="boot.js?v=2026-12-20-54"></script>
 </body>
 </html>

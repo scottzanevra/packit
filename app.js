@@ -1934,6 +1934,7 @@
   let isAdmin = false;
   function listenGifts() {
     if (!db || !uid) return;
+    try { listenInbox(); } catch {}
     db.collection(`gifts/${uid}/items`).onSnapshot(snap => {
       snap.docs.forEach(d => {
         if (claimed.has(d.id)) return;
@@ -2287,6 +2288,157 @@
   }
   let friends = LS.get("packit.friends", []), allPlayers = [], friendQ = "", friendView = "list";
   const saveFriends = () => { LS.set("packit.friends", friends); LS.set("packit.friendsAt", Date.now()); if (db && uid) db.doc(ud("friends")).set({ list: friends, at: Date.now() }).catch(() => {}); renderSocialBtns(); };
+  /* ---------------- 💬 Chat: the nice-words filter ----------------
+     Players can talk about anything, but rude, mean or inappropriate words are changed into nice ones.
+     It runs when a message is sent AND when it is shown, so nothing rude gets through either way. */
+  const NICE = (() => {
+    const pick = (arr, seed) => arr[Math.abs(seed) % arr.length];
+    const seedOf = s => { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; };
+    // Sad things a player says about themselves: the whole message becomes kind, and they get a caring note.
+    const SAD = [/\b(kill|hurt|cut)\s*(my\s*self|myself|me)\b/, /\bkms\b/, /\b(want|wanna|going|gonna)\s*(to\s*)?die\b/, /\bend\s*(it\s*all|my\s*life)\b/, /\bsuicid/, /\bhate\s*my\s*life\b/, /\bno\s*(one|body)\s*(loves|likes|cares about)\s*me\b/, /\bi\s*(should|wish i)\s*(just\s*)?(die|disappear|was dead|were dead)\b/];
+    const SAD_SAY = ["I'm having a tough day. Sending good vibes 💙", "Feeling a bit down today, but I'll keep going 💙", "Not my best day, but tomorrow's a new one 🌈"];
+    // Mean things a player says about themselves: turned into kind things.
+    const SELF = [[/\bi\s*('?m|am)\s*(so\s*|really\s*|such\s*an?\s*|an?\s*)?(stupid|dumb|ugly|useless|worthless|trash|garbage|a\s*loser|loser|an\s*idiot|idiot|fat|bad at everything|pathetic|a\s*failure|failure)\b/gi, ["I'm awesome", "I'm doing my best", "I'm learning and getting better", "I'm pretty cool"]],
+                  [/\bi\s*(suck|stink)\b/gi, ["I'm getting better", "I'm improving"]], [/\bi\s*hate\s*(my\s*self|myself|me)\b/gi, ["I'm proud of myself", "I believe in myself"]]];
+    // Swear words → silly nice words
+    const SWEAR = ["fuck", "phuck", "motherfuck", "shit", "bitch", "biatch", "cunt", "bastard", "asshole", "arsehole", "dickhead", "bullshit", "dipshit", "jackass", "wanker", "bollocks", "goddamn"];
+    const SWEAR_W = ["fck", "fk", "fuk", "fuq", "sht", "shite", "ass", "arse", "prick", "twat", "piss", "pissed", "crap", "damn", "dammit", "bloody", "wtf", "stfu", "omfg", "fml", "ffs", "lmfao", "af"];
+    const SWEAR_NICE = ["fudge", "sugar", "fiddlesticks", "jeepers", "golly", "cheese and crackers", "holy guacamole", "oh my goodness", "flapjacks", "gee whiz", "sweet potatoes", "cowabunga"];
+    const SWEAR_FIX = { wtf: "what the fudge", stfu: "please be quiet", omfg: "oh my goodness", fml: "oh fiddlesticks", ffs: "for goodness sake", lmfao: "haha", pissed: "grumpy", "goddamn": "goodness", "dammit": "darn it", "damn": "darn", "crap": "crumbs", "bloody": "super" };
+    // Grown-up / rude-body words → hidden
+    const ADULT = ["porn", "porno", "sex", "sexy", "sexual", "nude", "nudes", "naked", "boob", "boobs", "tits", "titty", "penis", "vagina", "dick", "cock", "pussy", "horny", "orgasm", "condom", "rape", "rapist", "molest", "pedo", "xxx", "onlyfans", "hentai", "thot", "slut", "whore", "hoe", "nsfw", "dildo", "cum", "erection", "masturbat", "stripper", "cocaine", "meth", "vape", "vodka", "drunk"];
+    // Hateful words → friendly words
+    const HATE = ["nigg", "fagg", "retard"], HATE_W = ["nigga", "niga", "fag", "fags", "tranny", "spastic", "spaz", "chink", "kike", "nazi", "nazis", "hitler", "kkk", "paki", "gook", "wetback", "coon", "dyke"];
+    const HATE_NICE = ["friend", "buddy", "pal", "legend", "superstar"];
+    // Mean words aimed at others → compliments
+    const MEAN = { stupid: "smart", dumb: "awesome", dumbass: "superstar", idiot: "legend", idiots: "legends", moron: "genius", morons: "geniuses", loser: "winner", losers: "winners", ugly: "amazing", fat: "fantastic", trash: "treasure", garbage: "gold", noob: "pro", noobs: "pros", n00b: "pro", nub: "pro", lame: "cool", weirdo: "wonderful person", freak: "star", pathetic: "brilliant", worthless: "priceless", useless: "useful", annoying: "funny", gross: "great", disgusting: "delightful", dork: "champ", nerd: "genius", clown: "comedian", jerk: "pal", scumbag: "sweetheart", bozo: "buddy", hate: "love", hates: "loves", hated: "loved", sucks: "rocks", suck: "rock", stinks: "rules", stink: "rule", trashy: "classy", cringe: "cool", bully: "buddy", kill: "hug", killed: "hugged", killing: "hugging", murder: "cuddle", die: "dance", stab: "tickle", punch: "high-five", slap: "high-five", dummy: "smarty", dumbo: "champ", simp: "sweetie" };
+    const PHRASES = [[/\bshut\s*up\b/gi, "let's chill"], [/\bgo\s*away\b/gi, "let's play"], [/\bget\s*lost\b/gi, "let's team up"], [/\bnobody\s*likes\s*you\b/gi, "everybody likes you"], [/\bno\s*one\s*likes\s*you\b/gi, "everyone likes you"], [/\byou('?re|\s*are)\s*not\s*my\s*friend\b/gi, "you're my friend"], [/\bi\s*don'?t\s*like\s*you\b/gi, "I like you"], [/\bkill\s*your\s*self\b|\bkill\s*yourself\b|\bgo\s*die\b|\bkys\b/gi, "have an awesome day"], [/\blet'?s\s*fight\b/gi, "let's race"], [/\bi('?ll|\s*will)\s*(find|get)\s*you\b/gi, "I'll beat you at Pack It"], [/\bmind\s*your\s*own\s*business\b/gi, "let's keep playing"], [/\bwho\s*asked\b/gi, "good point"], [/\bl\s*\+\s*ratio\b|\bratio\b/gi, "nice one"], [/\bskill\s*issue\b/gi, "good try"], [/\bf+[\s*.]+(you|u)\b/gi, "bless you"], [/\bf+[\s*.]+off\b/gi, "see you later"]];
+    // Keeping players safe: no phone numbers, emails, addresses, links or passwords in chat
+    const PRIVATE = [[/[\w.+-]+@[\w-]+\.[\w.-]+/g, "🔒 (email hidden for safety)"], [/\b(?:https?:\/\/|www\.)\S+|\b\S+\.(?:com|net|org|io|gg|co|au|uk|us|xyz|ly|me|tv)(?:\/\S*)?\b/gi, "🔒 (link hidden for safety)"], [/(?:\+?\d[\s-]?){7,}/g, "🔒 (number hidden for safety)"], [/\b(my\s*)?(password|passcode|pin)\s*(is|:)\s*\S+/gi, "🔒 (password hidden: never share it!)"], [/\b\d{1,5}\s+\w+\s+(street|st|road|rd|avenue|ave|lane|ln|drive|dr|court|ct|crescent|cres|place|pl|boulevard|blvd|way)\b/gi, "🔒 (address hidden for safety)"], [/\bi\s*live\s*(at|on|in)\s+[^.!?,]+/gi, "I live on planet Earth 🌍"]];
+    const LEET = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s", "!": "i", "|": "i", "+": "t", "8": "b" };
+    const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const loose = w => w.split("").map(c => esc(c) + "+").join("[\\s._*\\-]*");     // f.u.c.k, fuuuck, f u c k
+    const RX = (list, whole) => new RegExp((whole ? "\\b(" : "(") + list.slice().sort((a, b) => b.length - a.length).map(loose).join("|") + (whole ? ")s?\\b" : ")[a-z]*"), "gi");
+    const R_SWEAR = RX(SWEAR, false), R_SWEAR_W = RX(SWEAR_W, true), R_ADULT = RX(ADULT, true), R_HATE = RX(HATE, false), R_HATE_W = RX(HATE_W, true), R_MEAN = RX(Object.keys(MEAN), true);
+    // Words that contain a bad bit but are fine: "class", "Scunthorpe", "assassin", "cocktail", "shitake"? → we only match whole words for those lists
+    const deleet = s => s.replace(/[013457@$!|+8](?=[a-z]|$)|(?<=[a-z])[013457@$!|+8]/gi, c => LEET[c] || c);
+    function clean(raw) {
+      let t = String(raw || "").replace(/[\u0000-\u001f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\ufeff]/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+      t = t.replace(/(.)\1{5,}/g, "$1$1$1");          // "aaaaaaaa" → "aaa"
+      const seed = seedOf(t); let changed = false, sad = false, priv = false;
+      const low = deleet(t.toLowerCase());
+      if (SAD.some(r => r.test(low))) return { text: pick(SAD_SAY, seed), changed: true, sad: true, priv: false };
+      // Work on a de-leeted copy only where it matters, so normal numbers stay
+      let s = t;
+      // Shouting: ALL CAPS becomes normal
+      if (s.length > 8 && s === s.toUpperCase() && /[A-Z]{6}/.test(s)) { s = s[0] + s.slice(1).toLowerCase(); changed = true; }
+      for (const [r, rep] of PRIVATE) s = s.replace(r, () => { priv = true; changed = true; return rep; });
+      const fix = (r, fn) => { const before = s; s = s.replace(r, fn); const d = deleet(s); if (d !== s) { const d2 = d.replace(r, fn); if (d2 !== d) s = d2; } if (s !== before) changed = true; };
+      for (const [r, opts] of SELF) fix(r, (m) => pick(opts, seed + m.length));
+      for (const [r, rep] of PHRASES) fix(r, () => rep);
+      fix(R_HATE, (m) => pick(HATE_NICE, seed + m.length)); fix(R_HATE_W, (m) => pick(HATE_NICE, seed + m.length));
+      fix(R_ADULT, () => "🌸");
+      const sw = (m) => { const k = m.toLowerCase().replace(/[^a-z]/g, ""); return SWEAR_FIX[k] || (k === "af" ? "super" : k === "ass" || k === "arse" ? "bottom" : pick(SWEAR_NICE, seed + m.length)); };
+      fix(R_SWEAR, sw); fix(R_SWEAR_W, sw);
+      const R_AFTER = new RegExp("\\b(" + SWEAR_NICE.join("|") + "|darn|crumbs|bottom)\\s+(off|you|u)\\b", "gi");
+      s = s.replace(R_AFTER, (m, a, b) => b.toLowerCase() === "off" ? "see you later" : "bless you");
+      fix(R_MEAN, (m) => { const k = m.toLowerCase().replace(/[^a-z]/g, "").replace(/(.)\1+/g, "$1"); const k2 = Object.keys(MEAN).find(w => w.replace(/(.)\1+/g, "$1") === k || w + "s" === k) || k; const v = MEAN[k2] || "nice"; return m[0] === m[0].toUpperCase() && m[0] !== m[0].toLowerCase() ? v[0].toUpperCase() + v.slice(1) : v; });
+      return { text: s.trim() || "👋", changed, sad, priv };
+    }
+    return { clean };
+  })();
+  /* ---------------- 💬 Chat: talk to everyone, or to one player ---------------- */
+  let chatRoom = "all", chatPeer = null, chatUnsub = null, chatMsgs = [], chatLastSend = 0, chatView = "room", chatQ = "", chatInbox = [], chatInboxOn = false;
+  const dmRoom = (a, b) => "dm_" + [a, b].sort().join("__");
+  const chatTime = t => { const d = new Date(t || 0), now = new Date(); return d.toDateString() === now.toDateString() ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString([], { day: "numeric", month: "short" }); };
+  function chatUnread() { return chatInbox.filter(x => x.unread).length; }
+  function renderChatBadge() { const n = chatUnread(); document.querySelectorAll(".chatBadge").forEach(b => { b.textContent = n > 99 ? "99+" : n; b.hidden = !n; }); }
+  function listenInbox() {
+    if (chatInboxOn || !db || !uid) return; chatInboxOn = true;
+    try { db.collection("inbox").where("to", "==", uid).onSnapshot(s => {
+      const before = chatUnread();
+      chatInbox = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x && x.from && x.to === uid).sort((a, b) => b.at - a.at);
+      // If this chat is open right now, it's already read
+      if (!$("#chatOv").hidden && chatPeer) chatInbox.filter(x => x.from === chatPeer.id && x.unread).forEach(x => { x.unread = false; db.doc(`inbox/${x.id}`).update({ unread: false }).catch(() => {}); });
+      const n = chatUnread(); renderChatBadge();
+      if (n > before && $("#chatOv").hidden) { const x = chatInbox.find(m => m.unread); if (x) toast(`💬 ${x.name}: ${NICE.clean(x.last).text.slice(0, 60)}`); }
+      if (!$("#chatOv").hidden && chatView === "people") renderChat();
+    }); } catch {}
+  }
+  function openChat(room, peer) {
+    $("#chatOv").hidden = false;
+    if (!db || !uid) { chatView = "off"; renderChat(); return; }
+    listenInbox(); if (!allPlayers.length) loadAllPlayers().then(() => { if (chatView === "people") renderChat(); });
+    openRoom(room || chatRoom, peer === undefined ? chatPeer : peer);
+  }
+  function closeChat() { $("#chatOv").hidden = true; if (chatUnsub) { try { chatUnsub(); } catch {} chatUnsub = null; } }
+  function openRoom(room, peer) {
+    if (chatUnsub) { try { chatUnsub(); } catch {} chatUnsub = null; }
+    chatRoom = room; chatPeer = peer || null; chatView = "room"; chatMsgs = []; renderChat();
+    if (chatPeer) chatInbox.filter(x => x.from === chatPeer.id && x.unread).forEach(x => { x.unread = false; db.doc(`inbox/${x.id}`).update({ unread: false }).catch(() => {}); });
+    renderChatBadge();
+    try { chatUnsub = db.collection(`chats/${room}/m`).orderBy("at", "desc").limit(80).onSnapshot(s => {
+      if (chatRoom !== room) return;
+      chatMsgs = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(m => m && typeof m.text === "string").sort((a, b) => a.at - b.at).slice(-80);
+      drawMsgs();
+    }); } catch { $("#chatList").innerHTML = `<p class="muted">Couldn't load chat. Check you're online.</p>`; }
+  }
+  function msgHtml(m) {
+    const me = m.from === uid, t = NICE.clean(m.text).text, nm = NICE.clean(m.name || "Player").text;
+    const del = isAdmin && !me ? `<button class="chatDel" data-chatdel="${esc(m.id)}" aria-label="Delete message" title="Delete (admin)">🗑️</button>` : "";
+    return `<div class="msg ${me ? "me" : "them"}">${me ? "" : `<b>${esc(nm)}</b>`}<p>${esc(t)}</p><small>${chatTime(m.at)}</small>${del}</div>`;
+  }
+  function drawMsgs() {
+    const L = $("#chatList"); if (!L) return;
+    const atBottom = L.scrollHeight - L.scrollTop - L.clientHeight < 80;
+    L.innerHTML = chatMsgs.length ? chatMsgs.map(msgHtml).join("") : `<p class="muted chatEmpty">${chatPeer ? `No messages with ${esc(chatPeer.name)} yet. Say hi! 👋` : "No messages yet. Be the first to say hi! 👋"}</p>`;
+    if (atBottom || L.dataset.first !== "1") { L.scrollTop = L.scrollHeight; L.dataset.first = "1"; }
+  }
+  function renderChat() {
+    const B = $("#chatBody");
+    $("#chatAll").classList.toggle("pri", chatView === "room" && chatRoom === "all"); $("#chatPeople").classList.toggle("pri", chatView === "people" || !!chatPeer);
+    if (chatView === "off") { B.innerHTML = `<p class="muted">💬 Chat works when the game is online. Log in to chat with other players.</p>`; return; }
+    if (chatView === "people") {
+      const q = chatQ.toLowerCase(), seen = new Set([uid]), rows = [];
+      const add = (id, name, extra) => { if (!id || seen.has(id) || !name) return; if (q && !name.toLowerCase().includes(q)) return; seen.add(id); rows.push({ id, name, extra }); };
+      chatInbox.forEach(x => add(x.from, x.name, `${x.unread ? "🔵 " : ""}${NICE.clean(x.last || "").text.slice(0, 40)}`));
+      friends.forEach(f => add(f.id || f.uid, f.name, "⭐ Friend"));
+      allPlayers.slice().sort((a, b) => (b.at || 0) - (a.at || 0)).forEach(p => add(p.id, p.name, ""));
+      B.innerHTML = `<input id="chatFind" class="ain" type="search" placeholder="Find a player…" value="${esc(chatQ)}" style="width:100%;flex:none;margin-bottom:8px">
+        <div class="chatPeople">${rows.slice(0, 200).map(r => `<button class="btn chatPerson" data-chatp="${esc(r.id)}" data-chatn="${esc(r.name)}"><b>${esc(r.name)}</b>${r.extra ? `<small>${esc(r.extra)}</small>` : ""}</button>`).join("") || `<p class="muted">${allPlayers.length ? "No one matches." : "Loading players…"}</p>`}</div>`;
+      const f = $("#chatFind"); f.oninput = () => { chatQ = f.value; const pos = f.selectionStart; renderChat(); const g = $("#chatFind"); g.focus(); g.setSelectionRange(pos, pos); };
+      return;
+    }
+    B.innerHTML = `<p class="chatWho">${chatPeer ? `💬 Chatting with <b>${esc(chatPeer.name)}</b>` : "🌍 Talking to <b>everyone</b>"}</p>
+      <div class="chatList" id="chatList" aria-live="polite"><p class="muted">Loading…</p></div>
+      <form class="chatForm" id="chatForm" autocomplete="off"><input id="chatIn" class="ain" maxlength="200" placeholder="${chatPeer ? `Message ${esc(chatPeer.name)}…` : "Say something to everyone…"}" aria-label="Message"><button class="btn pri" type="submit">Send</button></form>
+      <p class="muted chatRule">Be kind! Talk about anything you like. Rude or mean words get changed into nice ones ✨ and private info (phone numbers, addresses, passwords) is hidden 🔒.</p>`;
+    $("#chatForm").onsubmit = e => { e.preventDefault(); chatSend(); };
+    drawMsgs(); setTimeout(() => { const i = $("#chatIn"); if (i && matchMedia("(pointer:fine)").matches) i.focus(); }, 50);
+  }
+  function showCare() {
+    fxText(`<div class="tp1">💙 You matter</div><div class="tp2">It sounds like you might be feeling really down. Please talk to a grown-up you trust, like a parent, carer or teacher. You don't have to feel this way alone.<br><br>In Australia you can call <b>Kids Helpline</b> any time, free: <b>1800 55 1800</b>.</div>`, 15000);
+  }
+  async function chatSend() {
+    const inp = $("#chatIn"), v = inp.value; if (!v.trim()) return;
+    if (Date.now() - chatLastSend < 1500) return toast("Slow down a little 🙂");
+    const r = NICE.clean(v); chatLastSend = Date.now(); inp.value = "";
+    if (r.sad) showCare(); else if (r.priv) toast("🔒 We hid private info to keep you safe."); else if (r.changed) toast("✨ We changed some words to keep chat kind.");
+    const msg = { from: uid, name: (profile && profile.name) || "Player", text: r.text, at: Date.now() };
+    try {
+      await db.collection(`chats/${chatRoom}/m`).add(msg);
+      if (chatPeer) db.doc(`inbox/${chatPeer.id}_${uid}`).set({ to: chatPeer.id, from: uid, name: msg.name, last: r.text, at: msg.at, unread: true }).catch(() => {});
+    } catch { toast("Couldn't send that. Check you're online."); inp.value = v; }
+  }
+  $("#chatBtn").onclick = () => openChat();
+  $("#chatClose").onclick = closeChat;
+  $("#chatAll").onclick = () => openRoom("all", null);
+  $("#chatPeople").onclick = () => { if (!db || !uid) return; if (chatUnsub) { try { chatUnsub(); } catch {} chatUnsub = null; } chatPeer = null; chatView = "people"; renderChat(); };
+  $("#chatOv").addEventListener("click", e => {
+    if (e.target.id === "chatOv") return closeChat();
+    const p = e.target.closest("[data-chatp]"); if (p) return openRoom(dmRoom(uid, p.dataset.chatp), { id: p.dataset.chatp, name: p.dataset.chatn });
+    const d = e.target.closest("[data-chatdel]"); if (d && isAdmin) db.doc(`chats/${chatRoom}/m/${d.dataset.chatdel}`).delete().then(() => toast("🗑️ Message deleted")).catch(() => toast("Couldn't delete that."));
+  });
   function renderSocialBtns() {
     document.querySelectorAll(".vsBtn").forEach(b => { b.disabled = !friends.length; b.title = friends.length ? "Battle a friend" : "Add a friend first"; });
     document.querySelectorAll(".friendCount").forEach(s => (s.textContent = friends.length ? ` (${friends.length})` : ""));
@@ -4812,8 +4964,8 @@
 
   /* ---------------- updates: "Updating…", then NEW highlights ---------------- */
   // Each time the game gets new stuff, BUILD changes and WHATS_NEW / NEW_MARKS list it.
-  const BUILD = "2026-12-20.53";
-  const WHATS_NEW = ["🎲 Admin: no more \"same thing + a number\". Every numbered section now has a fun name and a random mix of all sorts of cool things", "✖️20 Admin has 20 times as many cool things: the new sections have 160,000 things each", "👻 Admin: 1,000 brand new jumpscares, in 😈 Trolls → 👻 1,000 new jumpscares", "💨 Admin: Disappear makes anyone's coins, gems or diamonds vanish, from 1 all the way to 10 googol. Poof, gone forever!", "🚀 Admin's biggest update ever: every folder now has 8,000 sections, new sections have 8,000 cool things each, plus 6,000 brand new trolls", "🫳 Admin: steal coins, gems or diamonds from anyone, from 1 all the way to 10 googol", "💰 Admin: give coins, gems or diamonds, anything from 1 all the way to 10 googol", "🏆 Beat the game by collecting 10 googol coins (a 1 with 101 zeros)! A giant sign tells you when you do", "🧑‍🏫 The tutorial now helps you the whole time you pack: how to pick up, drag, turn and drop every item, with tips", "🎓 The tutorial now has you press the real buttons: open the shop, help, ranks, gems and every section. There's no way to skip it or leave until it's done", "❓ Help → 🎓 Full tutorial plays the whole tutorial again, any time", "🎓 New players get a step-by-step tutorial: press Play, learn every button, turn and pack your first item, solve the bag, save, then a tour of the home screen", "🌍 The website is online! Log in with your username and password on any device, and play with everyone", "🔎 Admin: Players search finds usernames however you type them (spaces, capitals or not)", "🚧 Giant COMING SOON signs at the bottom of the home page and every menu tile", "🟢 Admin: see who is online right now", "💎 Every admin abuse now gives you coins, gems and diamonds. Tap 💎 to swap them for coins", "🔄 Double tap an item to turn it. No keyboard needed!", "👑 Type admin in Log in with a username, then your password, to log in as the admin", "✏️ Admin: edit any player's avatar and profile, pause or delete them", "▶ New simpler menu with one big Play button", "💎 Exclusive and VIP things now cost 10 to 40 billion coins, power-ups 30 to 50 billion", "🎒 New players play straight away", "🔁 Admin: Forgot password? reset, with a recovery code", "👥 Accounts: every player has their own username, coins and things. Play as 2 players in 2 tabs", "👑 The admin logs in with a password", "🎵 New Music on/off button", "👤 Admin: see every account, pause or delete them", "👹 10,000 more jumpscares, each with its own scream", "😈 2,000 more troll sections, and 2,000 more sections in every admin folder", "🛒 1,000 more admin shops: material shops, admin world shops and more", "🔥 700 more admin abuse sections with 700 things each", "👹 1,000 more jumpscares and 😈 1,000 more trolls", "😈 700 more troll sections: every animal eats them in 700 creepy colours, 700 trolls in each section, plus troll packs, tilts, zooms and earthquakes", "😱 Animal jumpscares: the real animal leaps out, fills the screen and eats you, each with its own horror scream", "🪣 Falling admin abuse: you go to the home screen and catch it with a bucket", "🎈 New admin abuse: balloon pop, bubbles, whack-a-coin, shooting stars, piñata, treasure chests, tap race and catch the golden thing", "🔄 Admin Looks & swaps has a Reset button", "✨ Admin: type anything you want to happen in the search, like \"spawn a tree in front of everyone\", and press Do it", "🌟 1,000 mega admin sections with 700 things each", "🎖️ 600 ranks! Beginner at 100 points, all the way to Almost Owner at 1 quadrillion", "💰 Exclusive and VIP pets now cost 10 to 40 billion", "🐙 Admin animals cost from 1 coin up to 500 trillion", "💥 600 giant admin sections with 1,600 things each", "🎤 24 new songs with real tunes and drums: Taco Tuesday Shuffle, Pizza Party Polka, Summer Road Trip and more", "👑 12 epic admin songs like Kraken Rising and Throne of the Owner", "🛒 New Admin shop: 1,600 shops of one kind each, with 1,000 things in every shop", "🐙 Admin pets with 10 cool admin worlds", "🔑 Your login and progress save to your account by themselves, so you stay logged in", "🔎 Admin: search anything you want to happen and do it", "🛒 Admin shop: 600 sections of admin-only things, with the kraken, hydra, leviathan and more", "🔑 You stay logged in on this device", "🏅 Tap your rank to see every rank", "💀 VS AI is harder, with a new Extreme bot", "🐆 500 more animals: cheetah, moose, corgi, orca, narwhal, axolotl and lots more", "👑 600 more exclusive animals", "💎 600 more VIP animals", "🌍 Every animal takes you to its home: Arctic, savanna, jungle, forest, farm and 15 more", "🔑 Log in screen when you open the game", "🫶 New pet poses: on your back, hugging your leg, flying round you, standing on it", "🤲 Pick-up-able pets", "🏬 New Shop hub with every shop section", "🐾 600 more animals, 500 exclusive pets and 500 VIP pets", "🤗 Do things with your pet: carry it, put it on your shoulder, ride it, walk it… or get eaten!", "🐉 Real pets! Your pet stands next to your avatar, and you ride the big ones", "🎒 Inventory: everything you own in one place", "🐾 50 new pets", "👕 Avatar: 500 new styles, 500 VIP items and 400 more exclusives in every section", "🎁 8 new things on the menu: daily reward, lucky spin, quests, trivia, memory match, achievements, stats and trophy room", "🎖️ 60 ranks, from Rookie up to Almost Owner", "🏆 New leaderboards: most coins, best round and highest rank", "😱 Every monster now has its own scream from start to finish", "🧑 You can now say what you are on your profile (optional)", "🤖 VS AI: battle the computer for coins, next to VS", "🔊 Sounds for everything that pops up (cha-ching for gifts!)", "🎪 Big events from the owner: mystery doors, gift trains, rockets and more", "🎓 A tutorial that shows you around (tap 🎓 Tutorial any time)", "👑 The owner's name now shows at the top right", "👹 Every monster in the jumpscares has its own scream", "🛡️ The owner can now give players admin and VIP", "📂 Admin sections are sorted into groups"];
+  const BUILD = "2026-12-20.54";
+  const WHATS_NEW = ["💬 New Chat button next to Shop! Talk to everyone or to one player. Mean or rude words get changed into nice ones", "🎲 Admin: no more \"same thing + a number\". Every numbered section now has a fun name and a random mix of all sorts of cool things", "✖️20 Admin has 20 times as many cool things: the new sections have 160,000 things each", "👻 Admin: 1,000 brand new jumpscares, in 😈 Trolls → 👻 1,000 new jumpscares", "💨 Admin: Disappear makes anyone's coins, gems or diamonds vanish, from 1 all the way to 10 googol. Poof, gone forever!", "🚀 Admin's biggest update ever: every folder now has 8,000 sections, new sections have 8,000 cool things each, plus 6,000 brand new trolls", "🫳 Admin: steal coins, gems or diamonds from anyone, from 1 all the way to 10 googol", "💰 Admin: give coins, gems or diamonds, anything from 1 all the way to 10 googol", "🏆 Beat the game by collecting 10 googol coins (a 1 with 101 zeros)! A giant sign tells you when you do", "🧑‍🏫 The tutorial now helps you the whole time you pack: how to pick up, drag, turn and drop every item, with tips", "🎓 The tutorial now has you press the real buttons: open the shop, help, ranks, gems and every section. There's no way to skip it or leave until it's done", "❓ Help → 🎓 Full tutorial plays the whole tutorial again, any time", "🎓 New players get a step-by-step tutorial: press Play, learn every button, turn and pack your first item, solve the bag, save, then a tour of the home screen", "🌍 The website is online! Log in with your username and password on any device, and play with everyone", "🔎 Admin: Players search finds usernames however you type them (spaces, capitals or not)", "🚧 Giant COMING SOON signs at the bottom of the home page and every menu tile", "🟢 Admin: see who is online right now", "💎 Every admin abuse now gives you coins, gems and diamonds. Tap 💎 to swap them for coins", "🔄 Double tap an item to turn it. No keyboard needed!", "👑 Type admin in Log in with a username, then your password, to log in as the admin", "✏️ Admin: edit any player's avatar and profile, pause or delete them", "▶ New simpler menu with one big Play button", "💎 Exclusive and VIP things now cost 10 to 40 billion coins, power-ups 30 to 50 billion", "🎒 New players play straight away", "🔁 Admin: Forgot password? reset, with a recovery code", "👥 Accounts: every player has their own username, coins and things. Play as 2 players in 2 tabs", "👑 The admin logs in with a password", "🎵 New Music on/off button", "👤 Admin: see every account, pause or delete them", "👹 10,000 more jumpscares, each with its own scream", "😈 2,000 more troll sections, and 2,000 more sections in every admin folder", "🛒 1,000 more admin shops: material shops, admin world shops and more", "🔥 700 more admin abuse sections with 700 things each", "👹 1,000 more jumpscares and 😈 1,000 more trolls", "😈 700 more troll sections: every animal eats them in 700 creepy colours, 700 trolls in each section, plus troll packs, tilts, zooms and earthquakes", "😱 Animal jumpscares: the real animal leaps out, fills the screen and eats you, each with its own horror scream", "🪣 Falling admin abuse: you go to the home screen and catch it with a bucket", "🎈 New admin abuse: balloon pop, bubbles, whack-a-coin, shooting stars, piñata, treasure chests, tap race and catch the golden thing", "🔄 Admin Looks & swaps has a Reset button", "✨ Admin: type anything you want to happen in the search, like \"spawn a tree in front of everyone\", and press Do it", "🌟 1,000 mega admin sections with 700 things each", "🎖️ 600 ranks! Beginner at 100 points, all the way to Almost Owner at 1 quadrillion", "💰 Exclusive and VIP pets now cost 10 to 40 billion", "🐙 Admin animals cost from 1 coin up to 500 trillion", "💥 600 giant admin sections with 1,600 things each", "🎤 24 new songs with real tunes and drums: Taco Tuesday Shuffle, Pizza Party Polka, Summer Road Trip and more", "👑 12 epic admin songs like Kraken Rising and Throne of the Owner", "🛒 New Admin shop: 1,600 shops of one kind each, with 1,000 things in every shop", "🐙 Admin pets with 10 cool admin worlds", "🔑 Your login and progress save to your account by themselves, so you stay logged in", "🔎 Admin: search anything you want to happen and do it", "🛒 Admin shop: 600 sections of admin-only things, with the kraken, hydra, leviathan and more", "🔑 You stay logged in on this device", "🏅 Tap your rank to see every rank", "💀 VS AI is harder, with a new Extreme bot", "🐆 500 more animals: cheetah, moose, corgi, orca, narwhal, axolotl and lots more", "👑 600 more exclusive animals", "💎 600 more VIP animals", "🌍 Every animal takes you to its home: Arctic, savanna, jungle, forest, farm and 15 more", "🔑 Log in screen when you open the game", "🫶 New pet poses: on your back, hugging your leg, flying round you, standing on it", "🤲 Pick-up-able pets", "🏬 New Shop hub with every shop section", "🐾 600 more animals, 500 exclusive pets and 500 VIP pets", "🤗 Do things with your pet: carry it, put it on your shoulder, ride it, walk it… or get eaten!", "🐉 Real pets! Your pet stands next to your avatar, and you ride the big ones", "🎒 Inventory: everything you own in one place", "🐾 50 new pets", "👕 Avatar: 500 new styles, 500 VIP items and 400 more exclusives in every section", "🎁 8 new things on the menu: daily reward, lucky spin, quests, trivia, memory match, achievements, stats and trophy room", "🎖️ 60 ranks, from Rookie up to Almost Owner", "🏆 New leaderboards: most coins, best round and highest rank", "😱 Every monster now has its own scream from start to finish", "🧑 You can now say what you are on your profile (optional)", "🤖 VS AI: battle the computer for coins, next to VS", "🔊 Sounds for everything that pops up (cha-ching for gifts!)", "🎪 Big events from the owner: mystery doors, gift trains, rockets and more", "🎓 A tutorial that shows you around (tap 🎓 Tutorial any time)", "👑 The owner's name now shows at the top right", "👹 Every monster in the jumpscares has its own scream", "🛡️ The owner can now give players admin and VIP", "📂 Admin sections are sorted into groups"];
   const NEW_MARKS = [["#petPoseRow", "poses"], ["[data-afold=\"🔑 Login\"]", "login"], ["[data-tab=\"hub\"]", "hub"], [".invBtn", "inv"], [".featRow", "feats"], ["#rankChip", "rank"], ["#boardBtn", "boards"], ["#pRole", "role"], [".btn.folder", "folders"], ["[data-atab=\"people\"]", "people"], [".vsAiBtn", "vsai"], ["[data-atab=\"abBig\"]", "big"], ["#tutBtn", "tut"], ["[data-atab=\"jumps\"]", "jumps"], ["[data-atab=\"admins\"]", "admins"], ["#adminTabs .secGroup", "groups"]];
   const HIDE_NEW = false; // the "NEW in Pack It" popup and NEW tags are switched off for now
   let newState = HIDE_NEW ? null : LS.get("packit.newState", null);
