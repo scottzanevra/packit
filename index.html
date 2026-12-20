@@ -278,6 +278,21 @@ h1,h2,.num{font-family:Orbitron,"Exo 2",sans-serif}
 @media (prefers-reduced-motion:reduce){.mv{animation:none!important}}
 
 .btn.gold{border-color:#ffd23d;color:#ffd23d}
+#ownerVid{position:fixed;inset:0;z-index:95;display:flex;flex-direction:column;color:#fff;overflow:hidden;background:radial-gradient(circle at 30% 20%,hsl(var(--h) 90% 35%),hsl(calc(var(--h) + 60) 80% 12%) 60%,#05030f);transition:background 1.2s}
+#ownerVid .ovTop{display:flex;align-items:center;gap:12px;padding:12px 16px;background:rgba(0,0,0,.35);flex-wrap:wrap}
+#ownerVid .ovTop span{font-size:13px;opacity:.8;letter-spacing:.08em;text-transform:uppercase}
+#ownerVid .ovTitle{flex:1;font:700 clamp(15px,2.4vw,22px) "Orbitron","Exo 2",sans-serif}
+#ownerVid .ovStage{position:relative;flex:1;display:grid;place-items:center;overflow:hidden}
+#ownerVid .ovFloat{position:absolute;inset:0;pointer-events:none}#ownerVid .ovFloat span{position:absolute;bottom:-80px;animation:ovUp 7s linear infinite;filter:drop-shadow(0 0 12px rgba(255,255,255,.5))}
+@keyframes ovUp{0%{transform:translateY(0) rotate(0)}100%{transform:translateY(-120vh) rotate(360deg)}}
+#ownerVid .ovText{position:relative;z-index:2;max-width:min(900px,90vw);text-align:center;padding:28px;border-radius:28px;background:rgba(0,0,0,.35);backdrop-filter:blur(4px);box-shadow:0 0 60px hsl(var(--h) 100% 60% / .45)}
+#ownerVid .ovText.in{animation:ovIn .9s cubic-bezier(.2,1.4,.4,1)}
+@keyframes ovIn{0%{opacity:0;transform:scale(.6) translateY(40px)}100%{opacity:1;transform:none}}
+#ownerVid .ovBig{font:900 clamp(32px,7vw,76px)/1.05 "Orbitron","Exo 2",sans-serif;text-shadow:0 0 24px hsl(var(--h) 100% 70%),0 4px 0 rgba(0,0,0,.4)}
+#ownerVid .ovSmall{margin-top:16px;font-size:clamp(17px,2.6vw,26px);line-height:1.4;opacity:.95}
+#ownerVid .ovBar{height:8px;background:rgba(255,255,255,.15)}#ownerVid .ovBar i{display:block;height:100%;background:linear-gradient(90deg,#2ef2ff,#ff4fd8,#ffd54f);transition:width .25s linear}
+#ownerVid .ovTime{padding:6px 16px 10px;font-size:13px;opacity:.8;text-align:right;background:rgba(0,0,0,.35)}
+@media (prefers-reduced-motion:reduce){#ownerVid .ovFloat span{animation-duration:30s}#ownerVid .ovText.in{animation:none}}
 .chatCard{width:min(560px,96vw);height:min(720px,90vh);display:flex;flex-direction:column;text-align:left;padding:18px 16px}
 .chatTabs{display:flex;gap:8px;margin:4px 0 8px;flex-wrap:wrap}.chatTabs .btn{flex:1}
 #chatBody{flex:1;display:flex;flex-direction:column;min-height:0}
@@ -958,7 +973,7 @@ body.abTurbo .screen{animation:abBounce .3s linear infinite}
 </div>
 <div class="overlay" id="adminOv" hidden>
   <div class="card wide" role="dialog" aria-modal="true" aria-labelledby="adminT">
-    <div class="shopHead"><h2 id="adminT">🛡️ Admin</h2><span class="muted">Only you can see this.</span><button class="btn gold" id="admOnline">🟢 Online</button><button class="btn gold" id="admPlayers">👤 Players</button><button class="btn gold" id="admVanish">💨 Disappear</button><button class="btn icon" id="adminClose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="shopHead"><h2 id="adminT">🛡️ Admin</h2><span class="muted">Only you can see this.</span><button class="btn gold" id="admOnline">🟢 Online</button><button class="btn gold" id="admPlayers">👤 Players</button><button class="btn gold" id="admVanish">💨 Disappear</button><button class="btn gold" id="admVids">🎬 Owner videos</button><button class="btn icon" id="adminClose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div class="anyRow"><input id="anyQ" class="ain" type="search" placeholder="🔎 Search anything you want to happen… e.g. coin rain, kraken, jumpscare, spin everyone's screen" aria-label="Search anything in admin" autocomplete="off"><button class="btn pri" id="anyGo">Search</button></div>
     <select id="adminSel" class="ain" aria-label="Admin section"></select>
     <div class="adminWrap"><nav class="tabs" id="adminTabs" aria-label="Admin sections"></nav>
@@ -980,10 +995,10 @@ body.abTurbo .screen{animation:abBounce .3s linear infinite}
 </div>
 <canvas id="fx"></canvas>
 
-<script src="engine.js?v=2026-12-20-54"></script>
-<script src="art.js?v=2026-12-20-54"></script>
-<script src="pets.js?v=2026-12-20-54"></script>
-<script src="avatar.js?v=2026-12-20-54"></script>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script><script src="firebase-config.js?v=1"></script><script src="admin.js?v=2"></script><script src="boot.js?v=2026-12-20-54"></script>
+<script src="engine.js?v=2026-12-20-55"></script>
+<script src="art.js?v=2026-12-20-55"></script>
+<script src="pets.js?v=2026-12-20-55"></script>
+<script src="avatar.js?v=2026-12-20-55"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script><script src="firebase-config.js?v=1"></script><script src="admin.js?v=2"></script><script src="boot.js?v=2026-12-20-55"></script>
 </body>
 </html>
