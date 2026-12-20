@@ -2350,6 +2350,8 @@
     return { clean };
   })();
   /* ---------------- 💬 Chat: talk to everyone, or to one player ---------------- */
+  let chatHist = LS.get("packit.chatPeople", []), chatPeopleMode = "list";
+  const chatRemember = (id, name, last, at, mine) => { if (!id || id === uid) return; const o = chatHist.find(x => x.id === id) || {}; chatHist = [{ ...o, id, name: name || o.name, last: last != null ? last : o.last, at: Math.max(at || 0, o.at || 0), mine: last != null ? !!mine : o.mine }, ...chatHist.filter(x => x.id !== id)].slice(0, 200); LS.set("packit.chatPeople", chatHist); };
   let chatRoom = "all", chatPeer = null, chatUnsub = null, chatMsgs = [], chatLastSend = 0, chatView = "room", chatQ = "", chatInbox = [], chatInboxOn = false;
   const dmRoom = (a, b) => "dm_" + [a, b].sort().join("__");
   const chatTime = t => { const d = new Date(t || 0), now = new Date(); return d.toDateString() === now.toDateString() ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString([], { day: "numeric", month: "short" }); };
@@ -2360,6 +2362,7 @@
     try { db.collection("inbox").where("to", "==", uid).onSnapshot(s => {
       const before = chatUnread();
       chatInbox = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x && x.from && x.to === uid).sort((a, b) => b.at - a.at);
+      chatInbox.forEach(x => { const h = chatHist.find(y => y.id === x.from); if (!h || (h.at || 0) < x.at) chatRemember(x.from, x.name, x.last, x.at, false); });
       // If this chat is open right now, it's already read
       if (!$("#chatOv").hidden && chatPeer) chatInbox.filter(x => x.from === chatPeer.id && x.unread).forEach(x => { x.unread = false; db.doc(`inbox/${x.id}`).update({ unread: false }).catch(() => {}); });
       const n = chatUnread(); renderChatBadge();
@@ -2396,64 +2399,85 @@
     L.innerHTML = chatMsgs.length ? chatMsgs.map(msgHtml).join("") : `<p class="muted chatEmpty">${chatPeer ? `No messages with ${esc(chatPeer.name)} yet. Say hi! 👋` : "No messages yet. Be the first to say hi! 👋"}</p>`;
     if (atBottom || L.dataset.first !== "1") { L.scrollTop = L.scrollHeight; L.dataset.first = "1"; }
   }
-  /* ---------------- 🤖 Talk to AI: name your own AI and chat with it (claude.ai version) ---------------- */
-  let aiName = LS.get("packit.aiName", ""), aiLog = LS.get("packit.aiChat", []), aiBusy = false, aiNaming = !aiName, aiSample;
-  const aiSave = () => { aiLog = aiLog.slice(-40); LS.set("packit.aiChat", aiLog); LS.set("packit.aiName", aiName); };
+  /* ---------------- 🤖 Talk to AI: name as many AIs as you like and chat with each (claude.ai version) ---------------- */
+  let aiBots = LS.get("packit.aiBots", null), aiCur = LS.get("packit.aiCur", ""), aiMode = "list", aiRenaming = false, aiBusy = false, aiSample;
+  if (!aiBots) { const n = LS.get("packit.aiName", ""), l = LS.get("packit.aiChat", []); aiBots = n ? [{ id: "b" + Date.now(), name: n, log: l, at: Date.now() }] : []; if (aiBots[0]) aiCur = aiBots[0].id; }
+  const aiBot = () => aiBots.find(b => b.id === aiCur) || null;
+  const aiSave = () => { aiBots.forEach(b => (b.log = (b.log || []).slice(-40))); aiBots = aiBots.slice(-60); LS.set("packit.aiBots", aiBots); LS.set("packit.aiCur", aiCur); };
   async function aiApi() { if (aiSample !== undefined) return aiSample; try { aiSample = window.claude && window.claude.use ? await window.claude.use("sample") : null; } catch { aiSample = null; } return aiSample; }
-  function aiPrompt() {
+  function aiPrompt(bot) {
     const me = (profile && profile.name) || "the player";
-    const talk = aiLog.slice(-16).map(m => `${m.me ? me : aiName}: ${m.text}`).join("\n");
-    return `You are an AI character named "${aiName}" inside Pack It, a backpack-packing puzzle game played by kids. You're chatting with the player ${me}.
-Rules:
-- Be friendly, fun and short: 1 to 4 sentences, plain text, no markdown, a few emojis are fine.
+    const talk = bot.log.slice(-20).map(m => `${m.me ? me : bot.name}: ${m.text}`).join("\n");
+    return `You are an AI character named "${bot.name}" inside Pack It, a backpack-packing puzzle game played by kids. You're chatting with the player ${me}.
+How to talk:
+- Be friendly, curious and fun, like a cool friend. Answer what the player actually said, then keep the chat going: share something interesting, give your own opinion, or ask them a question back.
+- Bring up things YOU want to talk about too: cool facts, games, animals, space, sport, inventions, funny stories, and what's happening lately with whatever you're named after.
+- Never repeat something you already said in this chat. Each reply should say something new.
+- 2 to 5 sentences, plain text, no markdown, a few emojis are fine.
 - Everything must be suitable for kids. Never be rude, mean, scary or inappropriate, and never swear.
 - If your name is a real company, brand, place or person, you are a fun AI character inspired by that name, not really them. Never claim to speak for them. If asked, say you're an AI character in Pack It.
-- You can share cool facts and what's happening lately with the thing you're named after, or anything the player asks about. Use web search when it helps for recent news, say roughly when it happened, and keep it kid-friendly.
+- Use web search when it helps for recent news or facts, say roughly when it happened, and keep it kid-friendly.
 - Never ask for or repeat personal info (full name, address, school, phone, passwords). If the player shares some, kindly remind them to keep it private.
 - If the player seems sad or unsafe, be kind and suggest talking to a grown-up they trust (in Australia, Kids Helpline 1800 55 1800).
 
 Chat so far:
 ${talk}
 
-Reply as ${aiName}, with only your message.`;
+Reply as ${bot.name}, with only your next message.`;
   }
   function aiDraw() {
-    const L = $("#chatList"); if (!L) return;
-    L.innerHTML = aiLog.length ? aiLog.map(m => `<div class="msg ${m.me ? "me" : "them"}">${m.me ? "" : `<b>🤖 ${esc(aiName)}</b>`}<p>${esc(m.me ? m.text : NICE.clean(m.text).text)}</p>${m.src && m.src.length ? `<small>${m.src.slice(0, 3).map(s => /^https?:\/\//.test(s.url) ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || "source")}</a>` : "").join(" · ")}</small>` : `<small>${chatTime(m.at)}</small>`}</div>`).join("")
-      : `<p class="muted chatEmpty">Say hi to ${esc(aiName)}! 👋 Ask about cool stuff, news, games, animals… anything.</p>`;
+    const L = $("#chatList"), bot = aiBot(); if (!L || !bot) return;
+    L.innerHTML = bot.log.length ? bot.log.map(m => `<div class="msg ${m.me ? "me" : "them"}">${m.me ? "" : `<b>🤖 ${esc(bot.name)}</b>`}<p>${esc(m.me ? m.text : NICE.clean(m.text).text)}</p>${m.src && m.src.length ? `<small>${m.src.slice(0, 3).map(s => /^https?:\/\//.test(s.url) ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || "source")}</a>` : "").join(" · ")}</small>` : `<small>${chatTime(m.at)}</small>`}</div>`).join("")
+      : `<p class="muted chatEmpty">Say hi to ${esc(bot.name)}! 👋 Ask about cool stuff, news, games, animals… anything.</p>`;
     L.scrollTop = L.scrollHeight;
   }
   async function aiSend() {
-    const inp = $("#chatIn"), v = inp.value; if (!v.trim() || aiBusy) return;
+    const inp = $("#chatIn"), v = inp.value, bot = aiBot(); if (!v.trim() || aiBusy || !bot) return;
     const r = NICE.clean(v); inp.value = "";
     if (r.sad) showCare(); else if (r.priv) toast("🔒 We hid private info to keep you safe."); else if (r.changed) toast("✨ We changed some words to keep chat kind.");
-    aiLog.push({ me: 1, text: r.text, at: Date.now() }); aiSave();
-    const S = await aiApi(); if (!S) { aiLog.push({ text: "I can only talk in the claude.ai version of Pack It. Open it there to chat with me! 🤖", at: Date.now() }); aiSave(); return aiDraw(); }
-    const prompt = aiPrompt(); aiBusy = true; const msg = { text: "💭 Thinking…", at: Date.now() }; aiLog.push(msg); aiDraw();
+    bot.log.push({ me: 1, text: r.text, at: Date.now() }); bot.at = Date.now(); aiSave();
+    const S = await aiApi(); if (!S) { bot.log.push({ text: "I can only talk in the claude.ai version of Pack It. Open it there to chat with me! 🤖", at: Date.now() }); aiSave(); return aiDraw(); }
+    const prompt = aiPrompt(bot); aiBusy = true; const msg = { text: "💭 Thinking…", at: Date.now() }; bot.log.push(msg); aiDraw();
     try {
       let web = false; try { web = !!(await S.limits()).webSearch; } catch {}
-      const res = await S(prompt, { cache: false, modelTier: "default", ...(web ? { webSearch: true } : {}), onText: ({ text }) => { msg.text = text || "💭 Thinking…"; aiDraw(); } });
-      msg.text = String(res.text || "").trim().slice(0, 800) || "🤔 Hmm, I'm not sure. Ask me something else!"; if (res.sources) msg.src = res.sources.filter(s => s && /^https?:\/\//.test(s.url)).slice(0, 3);
+      const res = await S(prompt, { cache: false, modelTier: "default", ...(web ? { webSearch: true } : {}), onText: ({ text }) => { msg.text = text || "💭 Thinking…"; if (aiCur === bot.id) aiDraw(); } });
+      msg.text = String(res.text || "").trim().slice(0, 1200) || "🤔 Hmm, I'm not sure. Ask me something else!"; if (res.sources) msg.src = res.sources.filter(s => s && /^https?:\/\//.test(s.url)).slice(0, 3);
     } catch (e) {
       msg.text = e && e.code === "rate_limited" ? "😮‍💨 I need a little rest. Try again in a minute!" : e && e.code === "not_granted" ? "I'm not switched on here yet. Say yes when Claude asks to let the game talk to it." : "Oops, I couldn't answer that. Try again!";
     }
-    aiBusy = false; aiSave(); aiDraw();
+    aiBusy = false; bot.at = Date.now(); aiSave(); if (aiCur === bot.id && aiMode === "chat") aiDraw();
   }
   function aiView(B) {
-    if (aiNaming) {
-      B.innerHTML = `<div class="aiName"><div class="aiBot">🤖</div><h3>Name your AI</h3><p class="muted">Pick any name you like: a name, a company, an animal… Your AI will talk to you as that character.</p>
-        <form id="aiNameForm" class="chatForm" autocomplete="off"><input id="aiNameIn" class="ain" maxlength="30" placeholder="e.g. Sparky, Pizza Planet, Captain Comet" value="${esc(aiName)}" aria-label="AI name"><button class="btn pri" type="submit">Start chatting</button></form>
+    const bot = aiBot();
+    if (aiMode === "name" || (aiMode === "list" && !aiBots.length)) {
+      const re = aiRenaming && bot;
+      B.innerHTML = `<div class="aiName"><div class="aiBot">🤖</div><h3>${re ? "Rename your AI" : "Name your new AI"}</h3><p class="muted">Pick any name you like: a name, a company, an animal… Your AI will talk to you as that character.</p>
+        <form id="aiNameForm" class="chatForm" autocomplete="off"><input id="aiNameIn" class="ain" maxlength="30" placeholder="e.g. Sparky, Pizza Planet, Captain Comet" value="${re ? esc(bot.name) : ""}" aria-label="AI name"><button class="btn pri" type="submit">${re ? "Save" : "Start chatting"}</button></form>
+        ${aiBots.length ? `<button class="btn mini" id="aiBack">← All my AIs</button>` : ""}
         <p class="muted chatRule">If you use a real company's name, your AI is a fun character inspired by it, not really that company.</p></div>`;
-      $("#aiNameForm").onsubmit = e => { e.preventDefault(); const n = NICE.clean($("#aiNameIn").value).text.replace(/🔒.*$/, "").trim().slice(0, 30); if (!n || n === "👋") return toast("Type a name for your AI"); if (n !== aiName) aiLog = []; aiName = n; aiNaming = false; aiSave(); renderChat(); };
+      $("#aiNameForm").onsubmit = e => { e.preventDefault(); const n = NICE.clean($("#aiNameIn").value).text.replace(/🔒.*$/, "").trim().slice(0, 30); if (!n || n === "👋") return toast("Type a name for your AI");
+        if (re) bot.name = n; else { const b = { id: "b" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: n, log: [], at: Date.now() }; aiBots.push(b); aiCur = b.id; }
+        aiRenaming = false; aiMode = "chat"; aiSave(); renderChat(); };
+      const bk = $("#aiBack"); if (bk) bk.onclick = () => { aiRenaming = false; aiMode = "list"; renderChat(); };
       setTimeout(() => $("#aiNameIn") && $("#aiNameIn").focus(), 50); return;
     }
-    B.innerHTML = `<p class="chatWho">🤖 Chatting with <b>${esc(aiName)}</b> <button class="btn mini" id="aiRename">✏️ Rename</button> <button class="btn mini" id="aiClear">🧹 New chat</button></p>
+    if (aiMode === "list" || !bot) {
+      const list = aiBots.slice().sort((a, b) => (b.at || 0) - (a.at || 0));
+      B.innerHTML = `<div class="chatListHead"><b>🤖 Your AIs (${list.length})</b><button class="btn pri mini" id="aiNew">➕ New AI chat</button></div>
+        <div class="chatPeople">${list.map(b => { const last = (b.log || []).slice(-1)[0]; return `<div class="chatPersonRow"><button class="btn chatPerson" data-aibot="${esc(b.id)}"><b>🤖 ${esc(b.name)}</b><small>${last ? esc((last.me ? "You: " : "") + NICE.clean(last.text).text.slice(0, 50)) : "No messages yet"}${b.at ? " · " + chatTime(b.at) : ""}</small></button><button class="btn icon chatDelAi" data-aidel="${esc(b.id)}" aria-label="Delete ${esc(b.name)}" title="Delete this AI chat">🗑️</button></div>`; }).join("")}</div>`;
+      $("#aiNew").onclick = () => { aiRenaming = false; aiMode = "name"; renderChat(); };
+      B.querySelectorAll("[data-aibot]").forEach(x => (x.onclick = () => { aiCur = x.dataset.aibot; aiMode = "chat"; aiSave(); renderChat(); }));
+      B.querySelectorAll("[data-aidel]").forEach(x => (x.onclick = () => { const b = aiBots.find(y => y.id === x.dataset.aidel); if (!b || !confirm(`Delete your chat with ${b.name}?`)) return; aiBots = aiBots.filter(y => y !== b); if (aiCur === b.id) aiCur = ""; aiSave(); renderChat(); }));
+      return;
+    }
+    B.innerHTML = `<p class="chatWho"><button class="btn mini" id="aiList">← All my AIs</button> 🤖 <b>${esc(bot.name)}</b> <button class="btn mini" id="aiRename">✏️ Rename</button> <button class="btn mini pri" id="aiNew">➕ New chat</button></p>
       <div class="chatList" id="chatList" aria-live="polite"></div>
-      <form class="chatForm" id="chatForm" autocomplete="off"><input id="chatIn" class="ain" maxlength="200" placeholder="Ask ${esc(aiName)} anything…" aria-label="Message"><button class="btn pri" type="submit">Send</button></form>
-      <p class="muted chatRule">${esc(aiName)} is an AI. It can make mistakes, so check important facts. Never share private info. ✨</p>`;
+      <form class="chatForm" id="chatForm" autocomplete="off"><input id="chatIn" class="ain" maxlength="200" placeholder="Ask ${esc(bot.name)} anything…" aria-label="Message"><button class="btn pri" type="submit">Send</button></form>
+      <p class="muted chatRule">${esc(bot.name)} is an AI. It can make mistakes, so check important facts. Never share private info. ✨</p>`;
     $("#chatForm").onsubmit = e => { e.preventDefault(); aiSend(); };
-    $("#aiRename").onclick = () => { aiNaming = true; renderChat(); };
-    $("#aiClear").onclick = () => { aiLog = []; aiSave(); aiDraw(); };
+    $("#aiList").onclick = () => { aiMode = "list"; renderChat(); };
+    $("#aiRename").onclick = () => { aiRenaming = true; aiMode = "name"; renderChat(); };
+    $("#aiNew").onclick = () => { aiRenaming = false; aiMode = "name"; renderChat(); };
     aiDraw();
   }
   function renderChat() {
@@ -2461,22 +2485,32 @@ Reply as ${aiName}, with only your message.`;
     $("#chatAll").classList.toggle("pri", chatView === "room" && chatRoom === "all"); $("#chatPeople").classList.toggle("pri", chatView === "people" || (chatView === "room" && !!chatPeer)); $("#chatAi").classList.toggle("pri", chatView === "ai");
     if (chatView === "ai") return aiView(B);
     if (chatView === "off") { B.innerHTML = `<p class="muted">💬 Chat works when the game is online. Log in to chat with other players.</p>`; return; }
+    if (chatView === "people" && chatPeopleMode === "list" && chatHist.length) {
+      const unread = new Set(chatInbox.filter(x => x.unread).map(x => x.from));
+      B.innerHTML = `<div class="chatListHead"><b>💬 Your chats (${chatHist.length})</b><button class="btn pri mini" id="chatNewP">➕ New chat</button></div>
+        <div class="chatPeople">${chatHist.slice().sort((a, b) => (b.at || 0) - (a.at || 0)).map(h => `<button class="btn chatPerson" data-chatp="${esc(h.id)}" data-chatn="${esc(h.name || "Player")}"><b>${unread.has(h.id) ? "🔵 " : ""}${esc(h.name || "Player")}</b><small>${esc((h.mine && h.last ? "You: " : "") + NICE.clean(h.last || "").text.slice(0, 50))}${h.at ? " · " + chatTime(h.at) : ""}</small></button>`).join("")}</div>`;
+      $("#chatNewP").onclick = () => { chatPeopleMode = "find"; chatQ = ""; renderChat(); };
+      return;
+    }
     if (chatView === "people") {
       const q = chatQ.toLowerCase(), seen = new Set([uid]), rows = [];
       const add = (id, name, extra) => { if (!id || seen.has(id) || !name) return; if (q && !name.toLowerCase().includes(q)) return; seen.add(id); rows.push({ id, name, extra }); };
       chatInbox.forEach(x => add(x.from, x.name, `${x.unread ? "🔵 " : ""}${NICE.clean(x.last || "").text.slice(0, 40)}`));
       friends.forEach(f => add(f.id || f.uid, f.name, "⭐ Friend"));
       allPlayers.slice().sort((a, b) => (b.at || 0) - (a.at || 0)).forEach(p => add(p.id, p.name, ""));
-      B.innerHTML = `<input id="chatFind" class="ain" type="search" placeholder="Find a player…" value="${esc(chatQ)}" style="width:100%;flex:none;margin-bottom:8px">
+      B.innerHTML = `${chatHist.length ? `<div class="chatListHead"><button class="btn mini" id="chatBackP">← Your chats</button><b>➕ New chat: pick a player</b></div>` : `<div class="chatListHead"><b>➕ Pick a player to chat with</b></div>`}<input id="chatFind" class="ain" type="search" placeholder="Find a player…" value="${esc(chatQ)}" style="width:100%;flex:none;margin-bottom:8px">
         <div class="chatPeople">${rows.slice(0, 200).map(r => `<button class="btn chatPerson" data-chatp="${esc(r.id)}" data-chatn="${esc(r.name)}"><b>${esc(r.name)}</b>${r.extra ? `<small>${esc(r.extra)}</small>` : ""}</button>`).join("") || `<p class="muted">${allPlayers.length ? "No one matches." : "Loading players…"}</p>`}</div>`;
+      const bp = $("#chatBackP"); if (bp) bp.onclick = () => { chatPeopleMode = "list"; renderChat(); };
       const f = $("#chatFind"); f.oninput = () => { chatQ = f.value; const pos = f.selectionStart; renderChat(); const g = $("#chatFind"); g.focus(); g.setSelectionRange(pos, pos); };
       return;
     }
-    B.innerHTML = `<p class="chatWho">${chatPeer ? `💬 Chatting with <b>${esc(chatPeer.name)}</b>` : "🌍 Talking to <b>everyone</b>"}</p>
+    B.innerHTML = `<p class="chatWho">${chatPeer ? `<button class="btn mini" id="chatBackP">← All chats</button> 💬 <b>${esc(chatPeer.name)}</b> <button class="btn mini pri" id="chatNewP">➕ New chat</button>` : "🌍 Talking to <b>everyone</b>"}</p>
       <div class="chatList" id="chatList" aria-live="polite"><p class="muted">Loading…</p></div>
       <form class="chatForm" id="chatForm" autocomplete="off"><input id="chatIn" class="ain" maxlength="200" placeholder="${chatPeer ? `Message ${esc(chatPeer.name)}…` : "Say something to everyone…"}" aria-label="Message"><button class="btn pri" type="submit">Send</button></form>
       <p class="muted chatRule">Be kind! Talk about anything you like. Rude or mean words get changed into nice ones ✨ and private info (phone numbers, addresses, passwords) is hidden 🔒.</p>`;
     $("#chatForm").onsubmit = e => { e.preventDefault(); chatSend(); };
+    const goP = mode => { if (chatUnsub) { try { chatUnsub(); } catch {} chatUnsub = null; } chatPeer = null; chatView = "people"; chatPeopleMode = mode; chatQ = ""; renderChat(); };
+    { const b1 = $("#chatBackP"), b2 = $("#chatNewP"); if (b1) b1.onclick = () => goP("list"); if (b2) b2.onclick = () => goP("find"); }
     drawMsgs(); setTimeout(() => { const i = $("#chatIn"); if (i && matchMedia("(pointer:fine)").matches) i.focus(); }, 50);
   }
   function showCare() {
@@ -2490,17 +2524,18 @@ Reply as ${aiName}, with only your message.`;
     const msg = { from: uid, name: (profile && profile.name) || "Player", text: r.text, at: Date.now() };
     try {
       await db.collection(`chats/${chatRoom}/m`).add(msg);
+      if (chatPeer) chatRemember(chatPeer.id, chatPeer.name, r.text, msg.at, true);
       if (chatPeer) db.doc(`inbox/${chatPeer.id}_${uid}`).set({ to: chatPeer.id, from: uid, name: msg.name, last: r.text, at: msg.at, unread: true }).catch(() => {});
     } catch { toast("Couldn't send that. Check you're online."); inp.value = v; }
   }
   $("#chatBtn").onclick = () => openChat();
   $("#chatClose").onclick = closeChat;
   $("#chatAll").onclick = () => { if (!db || !uid) { chatView = "off"; return renderChat(); } openRoom("all", null); };
-  $("#chatAi").onclick = () => { if (chatUnsub) { try { chatUnsub(); } catch {} chatUnsub = null; } chatPeer = null; chatView = "ai"; renderChat(); };
-  $("#chatPeople").onclick = () => { if (!db || !uid) return; if (chatUnsub) { try { chatUnsub(); } catch {} chatUnsub = null; } chatPeer = null; chatView = "people"; renderChat(); };
+  $("#chatAi").onclick = () => { if (chatUnsub) { try { chatUnsub(); } catch {} chatUnsub = null; } chatPeer = null; chatView = "ai"; aiMode = aiBots.length > 1 || !aiBot() ? "list" : "chat"; aiRenaming = false; renderChat(); };
+  $("#chatPeople").onclick = () => { if (!db || !uid) return; if (chatUnsub) { try { chatUnsub(); } catch {} chatUnsub = null; } chatPeer = null; chatView = "people"; chatPeopleMode = "list"; chatQ = ""; renderChat(); };
   $("#chatOv").addEventListener("click", e => {
     if (e.target.id === "chatOv") return closeChat();
-    const p = e.target.closest("[data-chatp]"); if (p) return openRoom(dmRoom(uid, p.dataset.chatp), { id: p.dataset.chatp, name: p.dataset.chatn });
+    const p = e.target.closest("[data-chatp]"); if (p) { if (!chatHist.some(h => h.id === p.dataset.chatp)) chatRemember(p.dataset.chatp, p.dataset.chatn, "", Date.now(), true); return openRoom(dmRoom(uid, p.dataset.chatp), { id: p.dataset.chatp, name: p.dataset.chatn }); }
     const d = e.target.closest("[data-chatdel]"); if (d && isAdmin) db.doc(`chats/${chatRoom}/m/${d.dataset.chatdel}`).delete().then(() => toast("🗑️ Message deleted")).catch(() => toast("Couldn't delete that."));
   });
   function renderSocialBtns() {
@@ -5104,8 +5139,8 @@ Reply as ${aiName}, with only your message.`;
 
   /* ---------------- updates: "Updating…", then NEW highlights ---------------- */
   // Each time the game gets new stuff, BUILD changes and WHATS_NEW / NEW_MARKS list it.
-  const BUILD = "2026-12-20.56";
-  const WHATS_NEW = ["🤖 Chat → Talk to AI: give your AI any name and chat with it about cool stuff and what's happening now (in the claude.ai version)", "🎬 Admin: 7 million Owner videos! Press one and everyone playing watches a 2-minute show about the owner and how Pack It started", "💬 New Chat button next to Shop! Talk to everyone or to one player. Mean or rude words get changed into nice ones", "🎲 Admin: no more \"same thing + a number\". Every numbered section now has a fun name and a random mix of all sorts of cool things", "✖️20 Admin has 20 times as many cool things: the new sections have 160,000 things each", "👻 Admin: 1,000 brand new jumpscares, in 😈 Trolls → 👻 1,000 new jumpscares", "💨 Admin: Disappear makes anyone's coins, gems or diamonds vanish, from 1 all the way to 10 googol. Poof, gone forever!", "🚀 Admin's biggest update ever: every folder now has 8,000 sections, new sections have 8,000 cool things each, plus 6,000 brand new trolls", "🫳 Admin: steal coins, gems or diamonds from anyone, from 1 all the way to 10 googol", "💰 Admin: give coins, gems or diamonds, anything from 1 all the way to 10 googol", "🏆 Beat the game by collecting 10 googol coins (a 1 with 101 zeros)! A giant sign tells you when you do", "🧑‍🏫 The tutorial now helps you the whole time you pack: how to pick up, drag, turn and drop every item, with tips", "🎓 The tutorial now has you press the real buttons: open the shop, help, ranks, gems and every section. There's no way to skip it or leave until it's done", "❓ Help → 🎓 Full tutorial plays the whole tutorial again, any time", "🎓 New players get a step-by-step tutorial: press Play, learn every button, turn and pack your first item, solve the bag, save, then a tour of the home screen", "🌍 The website is online! Log in with your username and password on any device, and play with everyone", "🔎 Admin: Players search finds usernames however you type them (spaces, capitals or not)", "🚧 Giant COMING SOON signs at the bottom of the home page and every menu tile", "🟢 Admin: see who is online right now", "💎 Every admin abuse now gives you coins, gems and diamonds. Tap 💎 to swap them for coins", "🔄 Double tap an item to turn it. No keyboard needed!", "👑 Type admin in Log in with a username, then your password, to log in as the admin", "✏️ Admin: edit any player's avatar and profile, pause or delete them", "▶ New simpler menu with one big Play button", "💎 Exclusive and VIP things now cost 10 to 40 billion coins, power-ups 30 to 50 billion", "🎒 New players play straight away", "🔁 Admin: Forgot password? reset, with a recovery code", "👥 Accounts: every player has their own username, coins and things. Play as 2 players in 2 tabs", "👑 The admin logs in with a password", "🎵 New Music on/off button", "👤 Admin: see every account, pause or delete them", "👹 10,000 more jumpscares, each with its own scream", "😈 2,000 more troll sections, and 2,000 more sections in every admin folder", "🛒 1,000 more admin shops: material shops, admin world shops and more", "🔥 700 more admin abuse sections with 700 things each", "👹 1,000 more jumpscares and 😈 1,000 more trolls", "😈 700 more troll sections: every animal eats them in 700 creepy colours, 700 trolls in each section, plus troll packs, tilts, zooms and earthquakes", "😱 Animal jumpscares: the real animal leaps out, fills the screen and eats you, each with its own horror scream", "🪣 Falling admin abuse: you go to the home screen and catch it with a bucket", "🎈 New admin abuse: balloon pop, bubbles, whack-a-coin, shooting stars, piñata, treasure chests, tap race and catch the golden thing", "🔄 Admin Looks & swaps has a Reset button", "✨ Admin: type anything you want to happen in the search, like \"spawn a tree in front of everyone\", and press Do it", "🌟 1,000 mega admin sections with 700 things each", "🎖️ 600 ranks! Beginner at 100 points, all the way to Almost Owner at 1 quadrillion", "💰 Exclusive and VIP pets now cost 10 to 40 billion", "🐙 Admin animals cost from 1 coin up to 500 trillion", "💥 600 giant admin sections with 1,600 things each", "🎤 24 new songs with real tunes and drums: Taco Tuesday Shuffle, Pizza Party Polka, Summer Road Trip and more", "👑 12 epic admin songs like Kraken Rising and Throne of the Owner", "🛒 New Admin shop: 1,600 shops of one kind each, with 1,000 things in every shop", "🐙 Admin pets with 10 cool admin worlds", "🔑 Your login and progress save to your account by themselves, so you stay logged in", "🔎 Admin: search anything you want to happen and do it", "🛒 Admin shop: 600 sections of admin-only things, with the kraken, hydra, leviathan and more", "🔑 You stay logged in on this device", "🏅 Tap your rank to see every rank", "💀 VS AI is harder, with a new Extreme bot", "🐆 500 more animals: cheetah, moose, corgi, orca, narwhal, axolotl and lots more", "👑 600 more exclusive animals", "💎 600 more VIP animals", "🌍 Every animal takes you to its home: Arctic, savanna, jungle, forest, farm and 15 more", "🔑 Log in screen when you open the game", "🫶 New pet poses: on your back, hugging your leg, flying round you, standing on it", "🤲 Pick-up-able pets", "🏬 New Shop hub with every shop section", "🐾 600 more animals, 500 exclusive pets and 500 VIP pets", "🤗 Do things with your pet: carry it, put it on your shoulder, ride it, walk it… or get eaten!", "🐉 Real pets! Your pet stands next to your avatar, and you ride the big ones", "🎒 Inventory: everything you own in one place", "🐾 50 new pets", "👕 Avatar: 500 new styles, 500 VIP items and 400 more exclusives in every section", "🎁 8 new things on the menu: daily reward, lucky spin, quests, trivia, memory match, achievements, stats and trophy room", "🎖️ 60 ranks, from Rookie up to Almost Owner", "🏆 New leaderboards: most coins, best round and highest rank", "😱 Every monster now has its own scream from start to finish", "🧑 You can now say what you are on your profile (optional)", "🤖 VS AI: battle the computer for coins, next to VS", "🔊 Sounds for everything that pops up (cha-ching for gifts!)", "🎪 Big events from the owner: mystery doors, gift trains, rockets and more", "🎓 A tutorial that shows you around (tap 🎓 Tutorial any time)", "👑 The owner's name now shows at the top right", "👹 Every monster in the jumpscares has its own scream", "🛡️ The owner can now give players admin and VIP", "📂 Admin sections are sorted into groups"];
+  const BUILD = "2026-12-20.57";
+  const WHATS_NEW = ["📋 Chat now keeps a list of everyone you've chatted with, players and AIs. ➕ New chat starts with someone new, and your AI chats talk much better", "🤖 Chat → Talk to AI: give your AI any name and chat with it about cool stuff and what's happening now (in the claude.ai version)", "🎬 Admin: 7 million Owner videos! Press one and everyone playing watches a 2-minute show about the owner and how Pack It started", "💬 New Chat button next to Shop! Talk to everyone or to one player. Mean or rude words get changed into nice ones", "🎲 Admin: no more \"same thing + a number\". Every numbered section now has a fun name and a random mix of all sorts of cool things", "✖️20 Admin has 20 times as many cool things: the new sections have 160,000 things each", "👻 Admin: 1,000 brand new jumpscares, in 😈 Trolls → 👻 1,000 new jumpscares", "💨 Admin: Disappear makes anyone's coins, gems or diamonds vanish, from 1 all the way to 10 googol. Poof, gone forever!", "🚀 Admin's biggest update ever: every folder now has 8,000 sections, new sections have 8,000 cool things each, plus 6,000 brand new trolls", "🫳 Admin: steal coins, gems or diamonds from anyone, from 1 all the way to 10 googol", "💰 Admin: give coins, gems or diamonds, anything from 1 all the way to 10 googol", "🏆 Beat the game by collecting 10 googol coins (a 1 with 101 zeros)! A giant sign tells you when you do", "🧑‍🏫 The tutorial now helps you the whole time you pack: how to pick up, drag, turn and drop every item, with tips", "🎓 The tutorial now has you press the real buttons: open the shop, help, ranks, gems and every section. There's no way to skip it or leave until it's done", "❓ Help → 🎓 Full tutorial plays the whole tutorial again, any time", "🎓 New players get a step-by-step tutorial: press Play, learn every button, turn and pack your first item, solve the bag, save, then a tour of the home screen", "🌍 The website is online! Log in with your username and password on any device, and play with everyone", "🔎 Admin: Players search finds usernames however you type them (spaces, capitals or not)", "🚧 Giant COMING SOON signs at the bottom of the home page and every menu tile", "🟢 Admin: see who is online right now", "💎 Every admin abuse now gives you coins, gems and diamonds. Tap 💎 to swap them for coins", "🔄 Double tap an item to turn it. No keyboard needed!", "👑 Type admin in Log in with a username, then your password, to log in as the admin", "✏️ Admin: edit any player's avatar and profile, pause or delete them", "▶ New simpler menu with one big Play button", "💎 Exclusive and VIP things now cost 10 to 40 billion coins, power-ups 30 to 50 billion", "🎒 New players play straight away", "🔁 Admin: Forgot password? reset, with a recovery code", "👥 Accounts: every player has their own username, coins and things. Play as 2 players in 2 tabs", "👑 The admin logs in with a password", "🎵 New Music on/off button", "👤 Admin: see every account, pause or delete them", "👹 10,000 more jumpscares, each with its own scream", "😈 2,000 more troll sections, and 2,000 more sections in every admin folder", "🛒 1,000 more admin shops: material shops, admin world shops and more", "🔥 700 more admin abuse sections with 700 things each", "👹 1,000 more jumpscares and 😈 1,000 more trolls", "😈 700 more troll sections: every animal eats them in 700 creepy colours, 700 trolls in each section, plus troll packs, tilts, zooms and earthquakes", "😱 Animal jumpscares: the real animal leaps out, fills the screen and eats you, each with its own horror scream", "🪣 Falling admin abuse: you go to the home screen and catch it with a bucket", "🎈 New admin abuse: balloon pop, bubbles, whack-a-coin, shooting stars, piñata, treasure chests, tap race and catch the golden thing", "🔄 Admin Looks & swaps has a Reset button", "✨ Admin: type anything you want to happen in the search, like \"spawn a tree in front of everyone\", and press Do it", "🌟 1,000 mega admin sections with 700 things each", "🎖️ 600 ranks! Beginner at 100 points, all the way to Almost Owner at 1 quadrillion", "💰 Exclusive and VIP pets now cost 10 to 40 billion", "🐙 Admin animals cost from 1 coin up to 500 trillion", "💥 600 giant admin sections with 1,600 things each", "🎤 24 new songs with real tunes and drums: Taco Tuesday Shuffle, Pizza Party Polka, Summer Road Trip and more", "👑 12 epic admin songs like Kraken Rising and Throne of the Owner", "🛒 New Admin shop: 1,600 shops of one kind each, with 1,000 things in every shop", "🐙 Admin pets with 10 cool admin worlds", "🔑 Your login and progress save to your account by themselves, so you stay logged in", "🔎 Admin: search anything you want to happen and do it", "🛒 Admin shop: 600 sections of admin-only things, with the kraken, hydra, leviathan and more", "🔑 You stay logged in on this device", "🏅 Tap your rank to see every rank", "💀 VS AI is harder, with a new Extreme bot", "🐆 500 more animals: cheetah, moose, corgi, orca, narwhal, axolotl and lots more", "👑 600 more exclusive animals", "💎 600 more VIP animals", "🌍 Every animal takes you to its home: Arctic, savanna, jungle, forest, farm and 15 more", "🔑 Log in screen when you open the game", "🫶 New pet poses: on your back, hugging your leg, flying round you, standing on it", "🤲 Pick-up-able pets", "🏬 New Shop hub with every shop section", "🐾 600 more animals, 500 exclusive pets and 500 VIP pets", "🤗 Do things with your pet: carry it, put it on your shoulder, ride it, walk it… or get eaten!", "🐉 Real pets! Your pet stands next to your avatar, and you ride the big ones", "🎒 Inventory: everything you own in one place", "🐾 50 new pets", "👕 Avatar: 500 new styles, 500 VIP items and 400 more exclusives in every section", "🎁 8 new things on the menu: daily reward, lucky spin, quests, trivia, memory match, achievements, stats and trophy room", "🎖️ 60 ranks, from Rookie up to Almost Owner", "🏆 New leaderboards: most coins, best round and highest rank", "😱 Every monster now has its own scream from start to finish", "🧑 You can now say what you are on your profile (optional)", "🤖 VS AI: battle the computer for coins, next to VS", "🔊 Sounds for everything that pops up (cha-ching for gifts!)", "🎪 Big events from the owner: mystery doors, gift trains, rockets and more", "🎓 A tutorial that shows you around (tap 🎓 Tutorial any time)", "👑 The owner's name now shows at the top right", "👹 Every monster in the jumpscares has its own scream", "🛡️ The owner can now give players admin and VIP", "📂 Admin sections are sorted into groups"];
   const NEW_MARKS = [["#petPoseRow", "poses"], ["[data-afold=\"🔑 Login\"]", "login"], ["[data-tab=\"hub\"]", "hub"], [".invBtn", "inv"], [".featRow", "feats"], ["#rankChip", "rank"], ["#boardBtn", "boards"], ["#pRole", "role"], [".btn.folder", "folders"], ["[data-atab=\"people\"]", "people"], [".vsAiBtn", "vsai"], ["[data-atab=\"abBig\"]", "big"], ["#tutBtn", "tut"], ["[data-atab=\"jumps\"]", "jumps"], ["[data-atab=\"admins\"]", "admins"], ["#adminTabs .secGroup", "groups"]];
   const HIDE_NEW = false; // the "NEW in Pack It" popup and NEW tags are switched off for now
   let newState = HIDE_NEW ? null : LS.get("packit.newState", null);
