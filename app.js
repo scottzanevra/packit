@@ -49,12 +49,12 @@
     skip: '<path d="M5 5l9 7-9 7z"/><path d="M18 5v14"/>'
   };
   const BOOSTS = [
-    { id: "hint", name: "Extra hint", price: 400, desc: "One more hint this round. Using a hint still costs 100 points." },
-    { id: "rotate", name: "Turn helper", price: 150, desc: "Turns every item on the shelf the right way round." },
-    { id: "xray", name: "X-ray scan", price: 500, desc: "Shows where every item goes for 3 seconds." },
-    { id: "double", name: "Double points", price: 300, desc: "Doubles this round's points (once per round)." },
-    { id: "time", name: "Time boost", price: 250, desc: "Adds 30 seconds to the clock in Never-ending." },
-    { id: "skip", name: "Skip trip", price: 200, desc: "Swap this trip for a new one the same size. No points." }
+    { id: "hint", name: "Extra hint", price: 45000000000, desc: "One more hint this round. Using a hint still costs 100 points." },
+    { id: "rotate", name: "Turn helper", price: 30000000000, desc: "Turns every item on the shelf the right way round." },
+    { id: "xray", name: "X-ray scan", price: 50000000000, desc: "Shows where every item goes for 3 seconds." },
+    { id: "double", name: "Double points", price: 40000000000, desc: "Doubles this round's points (once per round)." },
+    { id: "time", name: "Time boost", price: 35000000000, desc: "Adds 30 seconds to the clock in Never-ending." },
+    { id: "skip", name: "Skip trip", price: 32000000000, desc: "Swap this trip for a new one the same size. No points." }
   ];
   // 24 colours × 25 patterns = 600 backpack styles
   const COLORS = [["Neon cyan", 186, 300], ["Magenta", 305, 190], ["Lime", 100, 170], ["Sunset", 20, 330], ["Ocean", 205, 175], ["Lava", 5, 35],
@@ -397,6 +397,11 @@
   // item can be reached by playing: 10 million → about 22,000 coins, 10 billion → about 150,000, the top → about 500,000.
   const FAIR_K = Math.log(250) / Math.log(4e8);
   const fair = p => !(p > 2000) ? p : nicePrice(2000 * Math.pow(p / 2000, FAIR_K));
+  // Every exclusive and VIP thing costs 10 billion to 40 billion coins (the admin's choice).
+  const PREM_LO = 1e10, PREM_HI = 4e10;
+  // Each item gets its own steady price in that range, from its name tag, so it never changes between visits.
+  const premP = (p, id) => { if (p >= PREM_LO && p <= PREM_HI) return p; let h = 2166136261; for (const ch of String(id)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+    return nicePrice(PREM_LO + (PREM_HI - PREM_LO) * ((h >>> 0) % 1000) / 999); };
   const priceAt = (n, i, lo, hi) => (n > 1 && i >= n - 1) || n === 1 ? hi : nicePrice(lo * Math.pow(hi / lo, n > 1 ? i / (n - 1) : 1));
   function reprice(list, regHi, exLo, exStart = exLo) {
     const reg = list.map((x, i) => [x, i]).filter(([x]) => x.price > 0 && x.price < exLo).sort((a, b) => a[0].price - b[0].price || a[1] - b[1]).map(([x]) => x);
@@ -438,7 +443,7 @@
     const [mn, h, l] = VIP_MATS[mi], h2 = (h + 30) % 360, legend = bi >= VIP_EACH - 30;
     if (cat === "boosts") {
       const b = BOOSTS[bi % BOOSTS.length], qty = (Math.floor(bi / BOOSTS.length) + 1) * 5;
-      return { id: `vip~${cat}~${mi}~${bi}`, vip: 1, chest: b.id, qty, name: `${mn} chest: ${qty} × ${b.name}`, price: Math.round(qty * b.price * 0.8), h };
+      return { id: `vip~${cat}~${mi}~${bi}`, vip: 1, chest: b.id, qty, name: `${mn} chest: ${qty} × ${b.name}`, price: nicePrice(1e10 * Math.pow(4, ((mi * 7 + bi * 13) % 100) / 99)), h };
     }
     const base = vipBaseOf(cat), x = base[bi % base.length], lap = Math.floor(bi / base.length);
     const y = { ...x, id: `vip~${cat}~${mi}~${bi}`, vip: 1, t: undefined, name: `💎 ${mn} ${x.name.replace(/^✦ /, "")}${lap ? " II" : ""}`, price: cat === "pets" ? priceAt(VIP_EACH, bi, PET_LO, PET_HI) : priceAt(VIP_EACH, bi, EX, MAXP) };
@@ -1282,7 +1287,8 @@
   function openShop() { shopShow = 48; $("#shop").hidden = false; renderShop(); $("#shopClose").focus(); }
   function closeShop() { $("#shop").hidden = true; applyGear(); if (S && S.puzzle && !$("#game").hidden) render(); else renderMenu(); }
   let saleOff = 0, saleUntil = 0;
-  const listP = it => (it.adminOnly ? it.price : fair(it.price));
+  const listP = it => (it.adminOnly ? it.price : it.vip || it.price >= EX ? premP(it.price, it.id) : fair(it.price));
+  const avP = it => (it.vip || it.price >= A.EXA ? premP(it.price, it.id + it.name) : fair(it.price));
   const costOf = it => { const p = listP(it); return Date.now() < saleUntil ? Math.max(1, Math.round(p * (1 - saleOff))) : p; };
   const price = p => `${p.toLocaleString()} coin${p === 1 ? "" : "s"}`;
   function shopPreview(cat, it) {
@@ -1491,8 +1497,8 @@
     $("#pColl").innerHTML = kindChips + (tinted && !wardKind ? WCOLL.map(([t, n]) => `<button class="btn chip${t === wardColl ? " on" : ""}" data-wcoll="${t}">${n}</button>`).join("") + `<small class="muted">${WSECTIONS} wardrobe sections</small>` : "");
     $("#pGrid").innerHTML = rows.slice(0, wardShow).map(({ part, it }) => {
       const on = draft[part] === it.id, mine = ownsPart(part, it), ex = it.price >= A.EXA;
-      const tag = on ? `<span class="pill on">Wearing</span>` : mine ? `<span class="pill">${it.price ? `Owned · ${daysLeft(part + ":" + it.id)}d left` : "Free"}</span>` : `<span class="pill ${coins >= fair(it.price) ? "buy" : "no"}">${fair(it.price).toLocaleString()} coins</span>`;
-      return `<button class="wcard${on ? " on" : ""}${ex ? " ex" : ""}" data-part="${part}|${it.id}" ${!mine && coins < fair(it.price) ? 'aria-disabled="true"' : ""}>${ex ? `<span class="ribbon">EXCLUSIVE</span>` : ""}${thumb({ ...draft, [part]: it.id }, part)}<b>${esc(it.name)}</b>${tag}</button>`;
+      const tag = on ? `<span class="pill on">Wearing</span>` : mine ? `<span class="pill">${it.price ? `Owned · ${daysLeft(part + ":" + it.id)}d left` : "Free"}</span>` : `<span class="pill ${coins >= avP(it) ? "buy" : "no"}">${avP(it).toLocaleString()} coins</span>`;
+      return `<button class="wcard${on ? " on" : ""}${ex ? " ex" : ""}" data-part="${part}|${it.id}" ${!mine && coins < avP(it) ? 'aria-disabled="true"' : ""}>${ex ? `<span class="ribbon">EXCLUSIVE</span>` : ""}${thumb({ ...draft, [part]: it.id }, part)}<b>${esc(it.name)}</b>${tag}</button>`;
     }).join("") + (rows.length > wardShow ? `<button class="btn wmore" data-wmore="1">Show more (${(rows.length - wardShow).toLocaleString()} left)</button>` : "");
   }
   $("#profileOv").addEventListener("click", e => {
@@ -1507,8 +1513,8 @@
     if (!c) return;
     const [part, pid] = c.dataset.part.split("|"), it = A.get(part, pid);
     if (!ownsPart(part, it)) {
-      if (coins < fair(it.price)) { toast(`You need ${(fair(it.price) - coins).toLocaleString()} more coins`); sfx.bad(); return; }
-      coins -= fair(it.price); LS.set("packit.stat.shop", LS.get("packit.stat.shop", 0) + 1); avOwned.add(part + ":" + it.id); avMeta[part + ":" + it.id] = Date.now(); saveShop(); saveProfile();
+      if (coins < avP(it)) { toast(`You need ${(avP(it) - coins).toLocaleString()} more coins`); sfx.bad(); return; }
+      coins -= avP(it); LS.set("packit.stat.shop", LS.get("packit.stat.shop", 0) + 1); avOwned.add(part + ":" + it.id); avMeta[part + ":" + it.id] = Date.now(); saveShop(); saveProfile();
       sfx.win(); toast(it.price >= A.EXA ? `👑 You unlocked ${it.name}!` : `Bought ${it.name}`);
     } else sfx.pick();
     draft[part] = it.id;
@@ -4336,8 +4342,8 @@
 
   /* ---------------- updates: "Updating…", then NEW highlights ---------------- */
   // Each time the game gets new stuff, BUILD changes and WHATS_NEW / NEW_MARKS list it.
-  const BUILD = "2026-12-20.31";
-  const WHATS_NEW = ["✏️ Admin: edit any player's avatar and profile, pause or delete them", "▶ New simpler menu with one big Play button", "🪙 Fairer prices: every item can now be bought by playing", "🎒 New players play straight away", "🔁 Admin: Forgot password? reset, with a recovery code", "👥 Accounts: every player has their own username, coins and things. Play as 2 players in 2 tabs", "👑 The admin logs in with a password", "🎵 New Music on/off button", "👤 Admin: see every account, pause or delete them", "👹 10,000 more jumpscares, each with its own scream", "😈 2,000 more troll sections, and 2,000 more sections in every admin folder", "🛒 1,000 more admin shops: material shops, admin world shops and more", "🔥 700 more admin abuse sections with 700 things each", "👹 1,000 more jumpscares and 😈 1,000 more trolls", "😈 700 more troll sections: every animal eats them in 700 creepy colours, 700 trolls in each section, plus troll packs, tilts, zooms and earthquakes", "😱 Animal jumpscares: the real animal leaps out, fills the screen and eats you, each with its own horror scream", "🪣 Falling admin abuse: you go to the home screen and catch it with a bucket", "🎈 New admin abuse: balloon pop, bubbles, whack-a-coin, shooting stars, piñata, treasure chests, tap race and catch the golden thing", "🔄 Admin Looks & swaps has a Reset button", "✨ Admin: type anything you want to happen in the search, like \"spawn a tree in front of everyone\", and press Do it", "🌟 1,000 mega admin sections with 700 things each", "🎖️ 600 ranks! Beginner at 100 points, all the way to Almost Owner at 1 quadrillion", "💰 Exclusive and VIP pets now cost 10 to 40 billion", "🐙 Admin animals cost from 1 coin up to 500 trillion", "💥 600 giant admin sections with 1,600 things each", "🎤 24 new songs with real tunes and drums: Taco Tuesday Shuffle, Pizza Party Polka, Summer Road Trip and more", "👑 12 epic admin songs like Kraken Rising and Throne of the Owner", "🛒 New Admin shop: 1,600 shops of one kind each, with 1,000 things in every shop", "🐙 Admin pets with 10 cool admin worlds", "🔑 Your login and progress save to your account by themselves, so you stay logged in", "🔎 Admin: search anything you want to happen and do it", "🛒 Admin shop: 600 sections of admin-only things, with the kraken, hydra, leviathan and more", "🔑 You stay logged in on this device", "🏅 Tap your rank to see every rank", "💀 VS AI is harder, with a new Extreme bot", "🐆 500 more animals: cheetah, moose, corgi, orca, narwhal, axolotl and lots more", "👑 600 more exclusive animals", "💎 600 more VIP animals", "🌍 Every animal takes you to its home: Arctic, savanna, jungle, forest, farm and 15 more", "🔑 Log in screen when you open the game", "🫶 New pet poses: on your back, hugging your leg, flying round you, standing on it", "🤲 Pick-up-able pets", "🏬 New Shop hub with every shop section", "🐾 600 more animals, 500 exclusive pets and 500 VIP pets", "🤗 Do things with your pet: carry it, put it on your shoulder, ride it, walk it… or get eaten!", "🐉 Real pets! Your pet stands next to your avatar, and you ride the big ones", "🎒 Inventory: everything you own in one place", "🐾 50 new pets", "👕 Avatar: 500 new styles, 500 VIP items and 400 more exclusives in every section", "🎁 8 new things on the menu: daily reward, lucky spin, quests, trivia, memory match, achievements, stats and trophy room", "🎖️ 60 ranks, from Rookie up to Almost Owner", "🏆 New leaderboards: most coins, best round and highest rank", "😱 Every monster now has its own scream from start to finish", "🧑 You can now say what you are on your profile (optional)", "🤖 VS AI: battle the computer for coins, next to VS", "🔊 Sounds for everything that pops up (cha-ching for gifts!)", "🎪 Big events from the owner: mystery doors, gift trains, rockets and more", "🎓 A tutorial that shows you around (tap 🎓 Tutorial any time)", "👑 The owner's name now shows at the top right", "👹 Every monster in the jumpscares has its own scream", "🛡️ The owner can now give players admin and VIP", "📂 Admin sections are sorted into groups"];
+  const BUILD = "2026-12-20.32";
+  const WHATS_NEW = ["✏️ Admin: edit any player's avatar and profile, pause or delete them", "▶ New simpler menu with one big Play button", "💎 Exclusive and VIP things now cost 10 to 40 billion coins, power-ups 30 to 50 billion", "🎒 New players play straight away", "🔁 Admin: Forgot password? reset, with a recovery code", "👥 Accounts: every player has their own username, coins and things. Play as 2 players in 2 tabs", "👑 The admin logs in with a password", "🎵 New Music on/off button", "👤 Admin: see every account, pause or delete them", "👹 10,000 more jumpscares, each with its own scream", "😈 2,000 more troll sections, and 2,000 more sections in every admin folder", "🛒 1,000 more admin shops: material shops, admin world shops and more", "🔥 700 more admin abuse sections with 700 things each", "👹 1,000 more jumpscares and 😈 1,000 more trolls", "😈 700 more troll sections: every animal eats them in 700 creepy colours, 700 trolls in each section, plus troll packs, tilts, zooms and earthquakes", "😱 Animal jumpscares: the real animal leaps out, fills the screen and eats you, each with its own horror scream", "🪣 Falling admin abuse: you go to the home screen and catch it with a bucket", "🎈 New admin abuse: balloon pop, bubbles, whack-a-coin, shooting stars, piñata, treasure chests, tap race and catch the golden thing", "🔄 Admin Looks & swaps has a Reset button", "✨ Admin: type anything you want to happen in the search, like \"spawn a tree in front of everyone\", and press Do it", "🌟 1,000 mega admin sections with 700 things each", "🎖️ 600 ranks! Beginner at 100 points, all the way to Almost Owner at 1 quadrillion", "💰 Exclusive and VIP pets now cost 10 to 40 billion", "🐙 Admin animals cost from 1 coin up to 500 trillion", "💥 600 giant admin sections with 1,600 things each", "🎤 24 new songs with real tunes and drums: Taco Tuesday Shuffle, Pizza Party Polka, Summer Road Trip and more", "👑 12 epic admin songs like Kraken Rising and Throne of the Owner", "🛒 New Admin shop: 1,600 shops of one kind each, with 1,000 things in every shop", "🐙 Admin pets with 10 cool admin worlds", "🔑 Your login and progress save to your account by themselves, so you stay logged in", "🔎 Admin: search anything you want to happen and do it", "🛒 Admin shop: 600 sections of admin-only things, with the kraken, hydra, leviathan and more", "🔑 You stay logged in on this device", "🏅 Tap your rank to see every rank", "💀 VS AI is harder, with a new Extreme bot", "🐆 500 more animals: cheetah, moose, corgi, orca, narwhal, axolotl and lots more", "👑 600 more exclusive animals", "💎 600 more VIP animals", "🌍 Every animal takes you to its home: Arctic, savanna, jungle, forest, farm and 15 more", "🔑 Log in screen when you open the game", "🫶 New pet poses: on your back, hugging your leg, flying round you, standing on it", "🤲 Pick-up-able pets", "🏬 New Shop hub with every shop section", "🐾 600 more animals, 500 exclusive pets and 500 VIP pets", "🤗 Do things with your pet: carry it, put it on your shoulder, ride it, walk it… or get eaten!", "🐉 Real pets! Your pet stands next to your avatar, and you ride the big ones", "🎒 Inventory: everything you own in one place", "🐾 50 new pets", "👕 Avatar: 500 new styles, 500 VIP items and 400 more exclusives in every section", "🎁 8 new things on the menu: daily reward, lucky spin, quests, trivia, memory match, achievements, stats and trophy room", "🎖️ 60 ranks, from Rookie up to Almost Owner", "🏆 New leaderboards: most coins, best round and highest rank", "😱 Every monster now has its own scream from start to finish", "🧑 You can now say what you are on your profile (optional)", "🤖 VS AI: battle the computer for coins, next to VS", "🔊 Sounds for everything that pops up (cha-ching for gifts!)", "🎪 Big events from the owner: mystery doors, gift trains, rockets and more", "🎓 A tutorial that shows you around (tap 🎓 Tutorial any time)", "👑 The owner's name now shows at the top right", "👹 Every monster in the jumpscares has its own scream", "🛡️ The owner can now give players admin and VIP", "📂 Admin sections are sorted into groups"];
   const NEW_MARKS = [["#petPoseRow", "poses"], ["[data-afold=\"🔑 Login\"]", "login"], ["[data-tab=\"hub\"]", "hub"], [".invBtn", "inv"], [".featRow", "feats"], ["#rankChip", "rank"], ["#boardBtn", "boards"], ["#pRole", "role"], [".btn.folder", "folders"], ["[data-atab=\"people\"]", "people"], [".vsAiBtn", "vsai"], ["[data-atab=\"abBig\"]", "big"], ["#tutBtn", "tut"], ["[data-atab=\"jumps\"]", "jumps"], ["[data-atab=\"admins\"]", "admins"], ["#adminTabs .secGroup", "groups"]];
   const HIDE_NEW = false; // the "NEW in Pack It" popup and NEW tags are switched off for now
   let newState = HIDE_NEW ? null : LS.get("packit.newState", null);
