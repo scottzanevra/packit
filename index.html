@@ -678,6 +678,11 @@ body.abTurbo .screen{animation:abBounce .3s linear infinite}
 .gemPill{padding:4px 10px;min-height:32px;font-size:14px;border-color:#7af3ff;white-space:nowrap}
 .swapCard{max-width:440px}.swapRow{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center;padding:10px;margin:8px 0;border:1px solid var(--line,#2a3a66);border-radius:12px}
 .swapRow small{color:var(--dim)}.swapRow .btn{grid-column:1/-1}
+
+/* 🚧 giant COMING SOON sign at the bottom of each menu tile */
+.comingSoon{flex:1 1 100%;grid-column:1/-1;width:100%;margin:28px 0 8px;padding:26px 10px;text-align:center;font-family:inherit;font-weight:900;font-size:clamp(56px,16vw,140px);line-height:.95;letter-spacing:.04em;
+  color:#fff23d;background:repeating-linear-gradient(-45deg,rgba(255,210,61,.18) 0 22px,rgba(0,0,0,.25) 22px 44px);border:4px dashed #ffd23d;border-radius:18px;
+  text-shadow:0 0 18px rgba(255,210,61,.9),0 0 42px rgba(255,120,0,.6);word-break:break-word}
 </style>
 </head>
 <body>
@@ -752,10 +757,10 @@ body.abTurbo .screen{animation:abBounce .3s linear infinite}
       <button class="hubTile" data-hub="fun">🎁<b>Daily fun</b><small>Daily prize, spin, quests, games</small></button>
       <button class="hubTile" data-hub="help">❓<b>Help</b><small>How to play, tutorial</small></button>
     </div>
-    <div class="hubSheet" id="hub-social" hidden><button class="btn friendsBtn"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-4 3.3-6 6.5-6s5.9 2 6.5 6"/><circle cx="17" cy="9" r="2.6"/><path d="M16 14c3 0 5 1.8 5.5 5"/></svg>Friends<span class="friendCount"></span></button><button class="btn vsBtn" disabled><svg viewBox="0 0 24 24"><path d="M4 4l9 9M4 4v4M4 4h4M20 4l-9 9M20 4v4M20 4h-4M7 15l-3 3 2 2 3-3M17 15l3 3-2 2-3-3"/></svg>VS</button><button class="btn vsAiBtn"><svg viewBox="0 0 24 24"><rect x="5" y="7" width="14" height="11" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9 15h6"/></svg>VS AI</button><button class="btn" id="boardBtn"><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 01-8 0z"/><path d="M8 6H4a3 3 0 003 4M16 6h4a3 3 0 01-3 4M12 13v4M8 21h8M9 17h6"/></svg>Top 100</button><button class="btn codeBtn"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/></svg>Code</button></div>
-    <div class="hubSheet" id="hub-me" hidden><button class="btn invBtn" data-openinv="1">🎒 Inventory</button><button class="btn" data-openfeat="achieve">🏅 Badges</button><button class="btn" data-openfeat="stats">📊 Stats</button><button class="btn" data-openfeat="trophy">🏛️ Trophies</button><button class="btn" id="saveBtn2"><svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/></svg>Save</button></div>
-    <div class="hubSheet featRow" id="hub-fun" hidden><button class="btn" data-openfeat="daily">🎁 Daily</button><button class="btn" data-openfeat="spin">🎡 Spin</button><button class="btn" data-openfeat="quests">📜 Quests</button><button class="btn" data-openfeat="trivia">🧠 Trivia</button><button class="btn" data-openfeat="memory">🃏 Memory</button></div>
-    <div class="hubSheet" id="hub-help" hidden><button class="btn" id="helpBtn"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 015 .5c0 1.7-2.5 2-2.5 3.5M12 17h.01"/></svg>How to play</button><button class="btn" id="tutBtn">🎓 Tutorial</button><span class="muted">Each round adds more items</span></div>
+    <div class="hubSheet" id="hub-social" hidden><button class="btn friendsBtn"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-4 3.3-6 6.5-6s5.9 2 6.5 6"/><circle cx="17" cy="9" r="2.6"/><path d="M16 14c3 0 5 1.8 5.5 5"/></svg>Friends<span class="friendCount"></span></button><button class="btn vsBtn" disabled><svg viewBox="0 0 24 24"><path d="M4 4l9 9M4 4v4M4 4h4M20 4l-9 9M20 4v4M20 4h-4M7 15l-3 3 2 2 3-3M17 15l3 3-2 2-3-3"/></svg>VS</button><button class="btn vsAiBtn"><svg viewBox="0 0 24 24"><rect x="5" y="7" width="14" height="11" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9 15h6"/></svg>VS AI</button><button class="btn" id="boardBtn"><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 01-8 0z"/><path d="M8 6H4a3 3 0 003 4M16 6h4a3 3 0 01-3 4M12 13v4M8 21h8M9 17h6"/></svg>Top 100</button><button class="btn codeBtn"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/></svg>Code</button><div class="comingSoon" aria-label="Coming soon">COMING<br>SOON</div></div>
+    <div class="hubSheet" id="hub-me" hidden><button class="btn invBtn" data-openinv="1">🎒 Inventory</button><button class="btn" data-openfeat="achieve">🏅 Badges</button><button class="btn" data-openfeat="stats">📊 Stats</button><button class="btn" data-openfeat="trophy">🏛️ Trophies</button><button class="btn" id="saveBtn2"><svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/></svg>Save</button><div class="comingSoon" aria-label="Coming soon">COMING<br>SOON</div></div>
+    <div class="hubSheet featRow" id="hub-fun" hidden><button class="btn" data-openfeat="daily">🎁 Daily</button><button class="btn" data-openfeat="spin">🎡 Spin</button><button class="btn" data-openfeat="quests">📜 Quests</button><button class="btn" data-openfeat="trivia">🧠 Trivia</button><button class="btn" data-openfeat="memory">🃏 Memory</button><div class="comingSoon" aria-label="Coming soon">COMING<br>SOON</div></div>
+    <div class="hubSheet" id="hub-help" hidden><button class="btn" id="helpBtn"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 015 .5c0 1.7-2.5 2-2.5 3.5M12 17h.01"/></svg>How to play</button><button class="btn" id="tutBtn">🎓 Tutorial</button><span class="muted">Each round adds more items</span><div class="comingSoon" aria-label="Coming soon">COMING<br>SOON</div></div>
   </div>
 </main>
 
@@ -907,7 +912,7 @@ body.abTurbo .screen{animation:abBounce .3s linear infinite}
 </div>
 <div class="overlay" id="adminOv" hidden>
   <div class="card wide" role="dialog" aria-modal="true" aria-labelledby="adminT">
-    <div class="shopHead"><h2 id="adminT">🛡️ Admin</h2><span class="muted">Only you can see this.</span><button class="btn gold" id="admPlayers">👤 Players</button><button class="btn icon" id="adminClose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="shopHead"><h2 id="adminT">🛡️ Admin</h2><span class="muted">Only you can see this.</span><button class="btn gold" id="admOnline">🟢 Online</button><button class="btn gold" id="admPlayers">👤 Players</button><button class="btn icon" id="adminClose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div class="anyRow"><input id="anyQ" class="ain" type="search" placeholder="🔎 Search anything you want to happen… e.g. coin rain, kraken, jumpscare, spin everyone's screen" aria-label="Search anything in admin" autocomplete="off"><button class="btn pri" id="anyGo">Search</button></div>
     <select id="adminSel" class="ain" aria-label="Admin section"></select>
     <div class="adminWrap"><nav class="tabs" id="adminTabs" aria-label="Admin sections"></nav>
@@ -929,10 +934,10 @@ body.abTurbo .screen{animation:abBounce .3s linear infinite}
 </div>
 <canvas id="fx"></canvas>
 
-<script src="engine.js?v=2026-12-20-35"></script>
-<script src="art.js?v=2026-12-20-35"></script>
-<script src="pets.js?v=2026-12-20-35"></script>
-<script src="avatar.js?v=2026-12-20-35"></script>
-<script src="admin.js?v=2"></script><script src="boot.js?v=2026-12-20-35"></script>
+<script src="engine.js?v=2026-12-20-37"></script>
+<script src="art.js?v=2026-12-20-37"></script>
+<script src="pets.js?v=2026-12-20-37"></script>
+<script src="avatar.js?v=2026-12-20-37"></script>
+<script src="admin.js?v=2"></script><script src="boot.js?v=2026-12-20-37"></script>
 </body>
 </html>
