@@ -2655,6 +2655,7 @@
      () => T(300, .8, "sawtooth", .06, 420)][i]();
   }
   function runAct(g) {
+    if (g.sec && !ACT[g.sec]) ensureTopup();
     const sec = g.sec, a = g.a || {}, act = ACT[sec], dur = 90000;
     if (!act) return "";
     const fn = ACT_RUN[sec] || ACT_RUN[act.kind];
@@ -3369,6 +3370,19 @@
   }
   /* ---------------- 💥 The biggest update: 10,000 jumpscares, 2,000 troll sections, 2,000 more in every folder ---------------- */
   const FOLDER_OF = new Map(), GRP_CACHE = new Map(); let ADMIN_TOPUP = null, adminTopped = false;
+  // A list that makes its items in small chunks only when they're looked at
+  const VLIST = (n, C, chunk) => {
+    const cache = new Map();
+    const ch = c => { let a = cache.get(c); if (!a) { a = chunk(c); cache.set(c, a); if (cache.size > 40) cache.delete(cache.keys().next().value); } return a; };
+    const item = i => ch(Math.floor(i / C))[i % C];
+    const vpage = (match, limit) => {
+      if (!match) return { rows: Array.from({ length: Math.min(limit, n) }, (_, i) => [item(i), i]), total: n };
+      const rows = []; let total = 0;
+      for (let c = 0; c * C < n; c++) { const a = cache.get(c) || chunk(c); for (let j = 0; j < a.length && c * C + j < n; j++) if (match(a[j])) { total++; if (rows.length < limit) rows.push([a[j], c * C + j]); } }
+      return { rows, total };
+    };
+    return new Proxy([], { get(t, p) { if (p === "length") return n; if (p === "vpage") return vpage; if (typeof p === "string" && /^\d+$/.test(p)) return +p < n ? item(+p) : undefined; return Reflect.get(t, p); } });
+  };
   {
     const big = (id, name, kind, gen, folder, n) => { if (!addLazy(id, name, kind, gen)) return; ACT[id].big = 1; if (n) ACT[id].n = n; if (folder) FOLDER_OF.set(id, folder); };
     const ADJ2 = ["Blood", "Toxic", "Shadow", "Ghost", "Lava", "Frozen", "Rotten", "Cursed", "Zombie", "Neon", "Void", "Bone", "Swamp", "Plague", "Inferno", "Nightmare", "Demon", "Haunted", "Rabid", "Mutant", "Screaming", "Hollow", "Skeletal", "Venom", "Grave"];
@@ -3432,18 +3446,7 @@
       // 20× bigger: 160,000 things in each new section. Only the 2 most recently opened lists are kept in memory.
       const EACH = 160000, TARGET = 8000;
       // A list of 160,000 that makes its items in small chunks only when they're looked at
-      const vlist = (n, C, chunk) => {
-        const cache = new Map();
-        const ch = c => { let a = cache.get(c); if (!a) { a = chunk(c); cache.set(c, a); if (cache.size > 40) cache.delete(cache.keys().next().value); } return a; };
-        const item = i => ch(Math.floor(i / C))[i % C];
-        const vpage = (match, limit) => {
-          if (!match) return { rows: Array.from({ length: Math.min(limit, n) }, (_, i) => [item(i), i]), total: n };
-          const rows = []; let total = 0;
-          for (let c = 0; c * C < n; c++) { const a = cache.get(c) || chunk(c); for (let j = 0; j < a.length && c * C + j < n; j++) if (match(a[j])) { total++; if (rows.length < limit) rows.push([a[j], c * C + j]); } }
-          return { rows, total };
-        };
-        return new Proxy([], { get(t, p) { if (p === "length") return n; if (p === "vpage") return vpage; if (typeof p === "string" && /^\d+$/.test(p)) return +p < n ? item(+p) : undefined; return Reflect.get(t, p); } });
-      };
+      const vlist = VLIST;
       const bigX = (id, name, kind, C, chunk, folder, n) => {
         if (ACT[id]) return; const list = vlist(n, C, chunk);
         ACT[id] = { name, kind, all: kind === "abuse" || kind === "petRide", n, big: 1, list };
@@ -4202,18 +4205,69 @@
   $("#admOnline").onclick = () => { adminTab = "online"; renderAdmin(); };
   $("#admVanish").onclick = () => { adminTab = "disappear"; renderAdmin(); };
   let ADM_C = null, foldShow = 600, foldShowFor = "", actShow = 700, actShowFor = "";
+  const secsAll = () => [["give", "🎁 Give"], ["troll", "😈 Troll"], ["jumps", "👹 Jumpscares"], ...ACTS.map(([k, n]) => [k, n]), ["battles", "⚔️ Battles"], ["players", "👥 Players"], ["online", "🟢 Online now"], ["accounts", "👤 Players: edit, pause, delete"], ["admins", "🛡️ Admins"], ["stats", "📊 Stats"], ["codes", "🔑 Codes"], ["steal", "🫳 Steal"], ["disappear", "💨 Disappear: make money vanish"], ["abuse", "🔥 Admin abuse"], ["control", "🔑 Join a player's account"], ["people", "👥 People finder"], ...ACTS2.map(([k, n]) => [k, n])];
+  const secs0 = () => secsAll().filter(([k]) => k !== "admins" || isOwner);
+  const MAIN = ["online", "accounts", "disappear", "give", "players", "people", "admins", "stats", "codes", "battles", "control", "steal"];
+  const G0 = ["🙋 Me & players", "🌍 Everyone", "🎁 Give", "💎 VIP & vault gifts", "😈 Trolls", "🔥 Admin abuse", "🌪️ Storms", "🎨 Looks & swaps", "🎧 Skies & DJ", "🗣️ Messages", "🎉 Fun for players", "✨ Effects & takeovers"];
+  const GORDER = ["🔑 Login", ...G0, "🛒 Admin shop", "💥 Giant sections", "🌟 Mega sections"];
+  const kindOf = k => ACT[k] && ACT[k].kind;
+  const grp0 = k => FOLDER_OF.get(k) || (/^ash_/.test(k) ? "🛒 Admin shop" : /^mg_/.test(k) ? "💥 Giant sections" : /^mx_/.test(k) ? "🌟 Mega sections" : k === "control" || /^lg_/.test(k) ? "🔑 Login" : MAIN.includes(k) ? G0[0] : k === "everyone" || k === "company" ? G0[1] : kindOf(k) === "abuse" ? G0[5] : /^g[vx]_/.test(k) ? G0[3] : kindOf(k) === "shopGift" || kindOf(k) === "avGift" || kindOf(k) === "petRide" ? G0[2]
+    : k === "troll" || k === "jumps" || ["tilt", "zoom", "shakes"].includes(kindOf(k)) || ["tilt", "zoom", "shakes"].includes(k) || kindOf(k) === "animalEat" || kindOf(k) === "trollPack" ? G0[4] : /^st_/.test(k) || k === "weather" ? G0[6] : ["filters", "petSwap", "charmSwap", "bagSwap"].includes(kindOf(k)) || ["filters", "bagSwap", "petSwap", "charmSwap"].includes(k) ? G0[7]
+    : ["skyK", "djK"].includes(kindOf(k)) ? G0[8] : ["adminSays", "petSays"].includes(kindOf(k)) || ["adminSays", "petSays"].includes(k) ? G0[9] : ACTS.some(([id]) => id === k) ? G0[10] : G0[11]);
+  const grp = k => { let v = GRP_CACHE.get(k); if (v === undefined) { v = grp0(k); GRP_CACHE.set(k, v); } return v; };
+
+  // 🎲 Remix: sections that were just "the same thing + a number" get a fun name and a random mix of all sorts of things
+  const RX_INFO = new Map(), RX_CACHE = new Map();
+  const REMIX = { has: k => RX_INFO.has(k), get: k => { const inf = RX_INFO.get(k); if (!inf) return undefined; let L = RX_CACHE.get(k); if (!L) { const [h, n, fp, gp] = inf; L = VLIST(n, 100, c => { const out = []; for (let j = 0; j < 100; j++) out.push(rxItem(h, c * 100 + j, fp, gp)); return out; }); RX_CACHE.set(k, L); if (RX_CACHE.size > 30) RX_CACHE.delete(RX_CACHE.keys().next().value); } return L; } };
+  const RX_ADJ = ["Sparkly", "Wobbly", "Sneaky", "Giant", "Tiny", "Bouncy", "Spooky", "Fizzy", "Turbo", "Glowing", "Silly", "Mega", "Rainbow", "Crunchy", "Jelly", "Cosmic", "Wild", "Zappy", "Fluffy", "Slimy", "Frosty", "Blazing", "Upside-down", "Dizzy", "Ninja", "Robot", "Pirate", "Royal", "Secret", "Lucky", "Mystery", "Chaos", "Thunder", "Bubbly", "Hyper", "Golden", "Galaxy", "Jungle", "Disco", "Pixel", "Neon", "Laser", "Sticky", "Squishy", "Rocket", "Magic", "Haunted", "Grumpy", "Giggly", "Stormy", "Crystal", "Volcano", "Ocean", "Candy", "Midnight", "Sunny", "Ice", "Shadow", "Wacky", "Epic"];
+  const RX_NOUN = ["Banana", "Tornado", "Dragon", "Penguin", "Llama", "Volcano", "Pizza", "Unicorn", "Robot", "Octopus", "Comet", "Taco", "Dinosaur", "Jellyfish", "Rocket", "Wizard", "Ninja", "Pickle", "Cupcake", "Monster", "Shark", "Waffle", "Goblin", "Kraken", "Hamster", "Meteor", "Donut", "Yeti", "Alien", "Narwhal", "Pancake", "Cactus", "Panda", "Zombie", "Phoenix", "Noodle", "Squid", "Gecko", "Wombat", "Popcorn", "Snowman", "Pumpkin", "Koala", "Pretzel", "Sloth", "Mummy", "Lobster", "Hedgehog", "Burrito", "Ghost", "Owl", "Muffin", "Hippo", "Cyclone", "Marshmallow", "Raccoon", "Avalanche", "Flamingo", "Meatball", "Platypus"];
+  const RX_TAIL = ["Party", "Attack", "Surprise", "Madness", "Explosion", "Takeover", "Disco", "Stampede", "Rain", "Frenzy", "Parade", "Blast", "Chaos", "Mix", "Mayhem", "Dance", "Storm", "Showdown", "Invasion", "Jam", "Bonanza", "Rumble", "Carnival", "Fiesta", "Prank", "Shower", "Spin", "Zoom", "Wobble", "Boogie", "Riot", "Fever", "Fest", "Dash", "Splash", "Smash", "Bash", "Quake", "Swirl", "Blitz"];
+  const RX_EM = ["🎆", "🌈", "🦄", "🐉", "🍕", "🚀", "🌪️", "👾", "🎉", "🧨", "🍩", "🐙", "☄️", "🎈", "🦖", "🧙", "🍭", "🌋", "🐧", "🛸", "🎸", "🦈", "🍌", "🤖", "🎃", "🧊", "🌟", "🪩", "🦩", "👻"];
+  const rxHash = str => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+  const rxRand = (h, i) => { let t = (h + Math.imul(i + 1, 0x9E3779B1)) >>> 0; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0); };
+  const RX_NUM = /(?:\s*·\s*part\s+\d[\d,]*|\s+#?\d[\d,]*|\s*\(#?\d[\d,]*\))\s*$/i;
+  const RX_SKIP_KIND = new Set(["admShop"]), RX_SKIP_ID = new Set(["company", "coinEvent", "hintEvent", "quickCodes", "__anyGive", "__do"]);
+  const rxBase = nm => String(nm).replace(RX_NUM, "").replace(/\s+(mega|giant|ultra|super|pack|part|drop|vault|wave|set|mix)(\s+(abuse|gifts|pack))?$/i, "").replace(/^(\S+)\s+(mega|giant|ultra|super)\s+/i, "$1 ").trim();
+  function remixAll(grp) {
+    const used = new Set(), pools = { all: [], one: [] }, byFolder = new Map(), seenBase = new Map(), todo = [];
+    for (const k of Object.keys(ACT)) {
+      const a = ACT[k]; if (!a || RX_SKIP_ID.has(k) || RX_SKIP_KIND.has(a.kind) || k.startsWith("__")) continue;
+      const numbered = RX_NUM.test(a.name);
+      if (numbered) todo.push(k); else used.add(a.name);
+      const b = rxBase(a.name), c = seenBase.get(b) || 0;
+      if (c < 3) { seenBase.set(b, c + 1); const pk = a.all ? "all" : "one"; pools[pk].push(k); const fk = grp(k) + "|" + pk; if (!byFolder.has(fk)) byFolder.set(fk, []); byFolder.get(fk).push(k); }
+    }
+    for (const k of todo) {
+      const a = ACT[k], h = rxHash(k), em = (String(a.name).match(/^\S+/) || ["🎲"])[0];
+      let nm = "", t = 0;
+      do { const r = rxRand(h, t++); nm = `${em.charCodeAt(0) > 255 ? em : RX_EM[r % RX_EM.length]} ${RX_ADJ[(r >>> 6) % RX_ADJ.length]} ${RX_NOUN[(r >>> 12) % RX_NOUN.length]} ${RX_TAIL[(r >>> 20) % RX_TAIL.length]}`; } while (used.has(nm) && t < 40);
+      if (used.has(nm)) nm += ` ${RX_TAIL[t % RX_TAIL.length]}`;
+      used.add(nm); a.name = nm;
+      const pk = a.all ? "all" : "one", fp = byFolder.get(grp(k) + "|" + pk) || [], gp = pools[pk].length ? pools[pk] : fp, n = a.n || (Array.isArray(a.list) ? a.list.length : 100);
+      if (!gp.length && !fp.length) continue;
+      RX_INFO.set(k, [h, n, fp, gp]);
+    }
+    for (const row of ACTS2) { const a = ACT[row[0]]; if (a && row[1] !== a.name) row[1] = a.name; }
+    for (const row of ACTS) { const a = ACT[row[0]]; if (a && row[1] !== a.name) row[1] = a.name; }
+  }
+  function rxItem(h, i, fp, gp) {
+    for (let t = 0; t < 6; t++) {
+      const r = rxRand(h, i * 7 + t), pool = fp.length && (r % 10 < 6 || !gp.length) ? fp : gp, src = pool[(r >>> 4) % pool.length], L = ACT[src].list;
+      const x = L[(r >>> 9) % Math.min(L.length, 100)];
+      if (!x || x.local || x.src) continue;
+      const em = (String(x.n).match(/^\p{Extended_Pictographic}\S*/u) || [RX_EM[(r >>> 3) % RX_EM.length]])[0], r2 = rxRand(h, i * 7 + t + 99);
+      return { n: `${em} ${RX_ADJ[r2 % RX_ADJ.length]} ${RX_NOUN[(r2 >>> 6) % RX_NOUN.length]} ${RX_TAIL[(r2 >>> 13) % RX_TAIL.length]}`, sub: String(x.n).replace(/\s*\((own scream|new scare) #\d+\)/, "").replace(/\s*·\s*(hue|colour|color)\s*[\d.]+°/gi, "").replace(/\s+(#|no\.?\s*)\d+$/i, ""), a: x.a, keep: x.keep, sw: x.sw, src };
+    }
+    return { n: "🎲 Surprise", sub: "A random surprise", a: {}, src: "fireworks" };
+  }
+  function ensureTopup() {
+    if (adminTopped || !ADMIN_TOPUP) return; adminTopped = true;
+    const T0 = performance.now(), cnt = new Map(); secsAll().forEach(([k]) => { const g = grp(k); cnt.set(g, (cnt.get(g) || 0) + 1); }); const T1 = performance.now(); ADMIN_TOPUP(g => cnt.get(g) || 0, GORDER);
+    const T2 = performance.now(); GRP_CACHE.clear(); remixAll(grp); if (window.__packitTest) window.__topT = [T1 - T0, T2 - T1, performance.now() - T2].map(Math.round);
+  }
   function renderAdmin() {
-    const secs0 = () => [["give", "🎁 Give"], ["troll", "😈 Troll"], ["jumps", "👹 Jumpscares"], ...ACTS.map(([k, n]) => [k, n]), ["battles", "⚔️ Battles"], ["players", "👥 Players"], ["online", "🟢 Online now"], ["accounts", "👤 Players: edit, pause, delete"], ["admins", "🛡️ Admins"], ["stats", "📊 Stats"], ["codes", "🔑 Codes"], ["steal", "🫳 Steal"], ["disappear", "💨 Disappear: make money vanish"], ["abuse", "🔥 Admin abuse"], ["control", "🔑 Join a player's account"], ["people", "👥 People finder"], ...ACTS2.map(([k, n]) => [k, n])].filter(([k]) => k !== "admins" || isOwner);
-    const MAIN = ["online", "accounts", "disappear", "give", "players", "people", "admins", "stats", "codes", "battles", "control", "steal"];
-    const G0 = ["🙋 Me & players", "🌍 Everyone", "🎁 Give", "💎 VIP & vault gifts", "😈 Trolls", "🔥 Admin abuse", "🌪️ Storms", "🎨 Looks & swaps", "🎧 Skies & DJ", "🗣️ Messages", "🎉 Fun for players", "✨ Effects & takeovers"];
-    const GORDER = ["🔑 Login", ...G0, "🛒 Admin shop", "💥 Giant sections", "🌟 Mega sections"];
-    const kindOf = k => ACT[k] && ACT[k].kind;
-    const grp0 = k => FOLDER_OF.get(k) || (/^ash_/.test(k) ? "🛒 Admin shop" : /^mg_/.test(k) ? "💥 Giant sections" : /^mx_/.test(k) ? "🌟 Mega sections" : k === "control" || /^lg_/.test(k) ? "🔑 Login" : MAIN.includes(k) ? G0[0] : k === "everyone" || k === "company" ? G0[1] : kindOf(k) === "abuse" ? G0[5] : /^g[vx]_/.test(k) ? G0[3] : kindOf(k) === "shopGift" || kindOf(k) === "avGift" || kindOf(k) === "petRide" ? G0[2]
-      : k === "troll" || k === "jumps" || ["tilt", "zoom", "shakes"].includes(kindOf(k)) || ["tilt", "zoom", "shakes"].includes(k) || kindOf(k) === "animalEat" || kindOf(k) === "trollPack" ? G0[4] : /^st_/.test(k) || k === "weather" ? G0[6] : ["filters", "petSwap", "charmSwap", "bagSwap"].includes(kindOf(k)) || ["filters", "bagSwap", "petSwap", "charmSwap"].includes(k) ? G0[7]
-      : ["skyK", "djK"].includes(kindOf(k)) ? G0[8] : ["adminSays", "petSays"].includes(kindOf(k)) || ["adminSays", "petSays"].includes(k) ? G0[9] : ACTS.some(([id]) => id === k) ? G0[10] : G0[11]);
-    const grp = k => { let v = GRP_CACHE.get(k); if (v === undefined) { v = grp0(k); GRP_CACHE.set(k, v); } return v; };
     // Sorting 40,000 sections is slow, so it is done once and kept until sections change.
-    if (!adminTopped && ADMIN_TOPUP) { adminTopped = true; const cnt = new Map(); secs0().forEach(([k]) => { const g = grp(k); cnt.set(g, (cnt.get(g) || 0) + 1); }); ADMIN_TOPUP(g => cnt.get(g) || 0, GORDER); }
+    ensureTopup();
     const ck = ACTS2.length + "|" + isOwner;
     if (!ADM_C || ADM_C.k !== ck) {
       const list = secs0(), gi = new Map(list.map(([k]) => [k, GORDER.indexOf(grp(k))]));
@@ -4285,7 +4339,7 @@
       return;
     }
     if (ACT[adminTab] && ACT[adminTab].kind === "admShop") {
-      const act = ACT[adminTab], aq = ($("#actSearch") && $("#actSearch").value || "").toLowerCase();
+      const act0 = ACT[adminTab], act = REMIX.has(adminTab) ? Object.defineProperty(Object.create(act0), "list", { value: REMIX.get(adminTab) }) : act0, aq = ($("#actSearch") && $("#actSearch").value || "").toLowerCase();
       const items = act.list.map(x => [x.a.cat, find(x.a.cat, x.a.id)]).filter(([, it]) => it && (!aq || it.name.toLowerCase().includes(aq)));
       body.innerHTML = `<p class="muted">🛒 Admin shop · only admins can buy these. Admin animals cost from 1 coin up to 500 trillion; everything else costs 1 coin.${act.name.includes("pets") || /Admin [a-z]/.test(act.name) && ACT[adminTab] && act.list[0] && act.list[0].a.cat === "pets" ? " Admin pets take you to a cool admin world." : ""}</p><input id="actSearch" class="ain" type="search" placeholder="Search ${esc(act.name.replace(/^\S+ /, "").toLowerCase())}…" value="${esc(aq)}" style="width:100%;margin:8px 0">
         <p class="muted">${items.length.toLocaleString()} things in ${esc(act.name)}.</p><div class="sgrid admShopGrid">${items.slice(0, admShopShow).map(([c, it]) => card(c, it)).join("")}</div>${items.length > admShopShow ? `<div class="row"><button class="btn" id="admMore">Show more</button></div>` : ""}`;
@@ -4295,7 +4349,7 @@
       return;
     }
     if (ACT[adminTab]) {
-      const act = ACT[adminTab], local = act.list[0].local, aq = ($("#actSearch") && $("#actSearch").value || "").toLowerCase();
+      const act0 = ACT[adminTab], act = REMIX.has(adminTab) ? Object.defineProperty(Object.create(act0), "list", { value: REMIX.get(adminTab) }) : act0, local = act.list[0].local, aq = ($("#actSearch") && $("#actSearch").value || "").toLowerCase();
       if (actShowFor !== adminTab + "|" + aq) { actShowFor = adminTab + "|" + aq; actShow = 700; }
       let PG = null; const pageOf = match => { const L = act.list; if (L.vpage) return L.vpage(match, actShow); const all = L.map((x, i) => [x, i]).filter(([x]) => !match || match(x)); return { rows: all.slice(0, actShow), total: all.length }; };
       const moreBtn = n => n > actShow ? `<div class="row"><button class="btn" id="actMore">Show more (${(n - actShow).toLocaleString()} left)</button></div>` : "";
@@ -4311,7 +4365,7 @@
           <button class="btn${!giftTo && !trollAll ? " pri" : ""}" id="tMe">Me (test it)</button><button class="btn${trollAll ? " pri" : ""}" id="tAll">Everyone</button><button class="btn" data-atab="players">Pick a player</button></div>`) +
         `<input id="actSearch" class="ain" type="search" placeholder="Search ${esc(act.name.replace(/^\S+ /, "").toLowerCase())}…" value="${esc(aq)}" style="width:100%;margin:8px 0">
         <p class="muted">${act.list.length.toLocaleString()} things in ${esc(act.name)}.</p>
-        <ul class="alist">${(PG = pageOf(aq ? x => x.n.toLowerCase().includes(aq) : null)).rows.map(([x, i]) => `<li><span class="bname">${x.sw ? `<i class="swatch" style="background:${x.sw}"></i>` : ""}${esc(x.n)}</span><button class="btn pri" data-act="${adminTab}|${i}">Do it</button></li>`).join("") || `<li class="muted">Nothing matches.</li>`}</ul>${moreBtn(PG.total)}`);
+        <ul class="alist">${(PG = pageOf(aq ? x => (x.n + " " + (x.sub || "")).toLowerCase().includes(aq) : null)).rows.map(([x, i]) => `<li><span class="bname">${x.sw ? `<i class="swatch" style="background:${x.sw}"></i>` : ""}${esc(x.n)}${x.sub ? `<br><small class="muted">${esc(x.sub)}</small>` : ""}</span><button class="btn pri" data-act="${adminTab}|${i}">Do it</button></li>`).join("") || `<li class="muted">Nothing matches.</li>`}</ul>${moreBtn(PG.total)}`);
       { const am = $("#actMore"); if (am) am.onclick = () => { actShow += 2000; const y = $("#adminBody").scrollTop; renderAdmin(); $("#adminBody").scrollTop = y; }; }
       renderEvent();
       const cg = $("#coGo"); if (cg) cg.onclick = () => { const n = $("#coAny").value.trim(); if (!n) { toast("Type a company name"); return; } sendAll("company", { name: n, sub: "" }); };
@@ -4449,7 +4503,7 @@
     if (e.target.closest("[data-resetall]")) { resetLooks(); return sendAll("__reset", {}); }
     const ac = e.target.closest("[data-act]");
     if (ac) {
-      const [sec, i] = ac.dataset.act.split("|"), x = ACT[sec].list[+i];
+      const [sec0, i] = ac.dataset.act.split("|"), x = (REMIX.get(sec0) || ACT[sec0].list)[+i], sec = x.src || sec0;
       if (x.local) return runLocalAct(sec, x.a);
       if (ACT[sec].all) return sendAll(sec, x.a, x.keep);
       return sendTroll("act", { sec, a: x.a, keep: x.keep ? 1 : 0, who: trollAll ? "everyone" : giftTo ? giftTo.name : (profile && profile.name) || "you" });
@@ -4758,8 +4812,8 @@
 
   /* ---------------- updates: "Updating…", then NEW highlights ---------------- */
   // Each time the game gets new stuff, BUILD changes and WHATS_NEW / NEW_MARKS list it.
-  const BUILD = "2026-12-20.52";
-  const WHATS_NEW = ["✖️20 Admin has 20 times as many cool things: the new sections have 160,000 things each", "👻 Admin: 1,000 brand new jumpscares, in 😈 Trolls → 👻 1,000 new jumpscares", "💨 Admin: Disappear makes anyone's coins, gems or diamonds vanish, from 1 all the way to 10 googol. Poof, gone forever!", "🚀 Admin's biggest update ever: every folder now has 8,000 sections, new sections have 8,000 cool things each, plus 6,000 brand new trolls", "🫳 Admin: steal coins, gems or diamonds from anyone, from 1 all the way to 10 googol", "💰 Admin: give coins, gems or diamonds, anything from 1 all the way to 10 googol", "🏆 Beat the game by collecting 10 googol coins (a 1 with 101 zeros)! A giant sign tells you when you do", "🧑‍🏫 The tutorial now helps you the whole time you pack: how to pick up, drag, turn and drop every item, with tips", "🎓 The tutorial now has you press the real buttons: open the shop, help, ranks, gems and every section. There's no way to skip it or leave until it's done", "❓ Help → 🎓 Full tutorial plays the whole tutorial again, any time", "🎓 New players get a step-by-step tutorial: press Play, learn every button, turn and pack your first item, solve the bag, save, then a tour of the home screen", "🌍 The website is online! Log in with your username and password on any device, and play with everyone", "🔎 Admin: Players search finds usernames however you type them (spaces, capitals or not)", "🚧 Giant COMING SOON signs at the bottom of the home page and every menu tile", "🟢 Admin: see who is online right now", "💎 Every admin abuse now gives you coins, gems and diamonds. Tap 💎 to swap them for coins", "🔄 Double tap an item to turn it. No keyboard needed!", "👑 Type admin in Log in with a username, then your password, to log in as the admin", "✏️ Admin: edit any player's avatar and profile, pause or delete them", "▶ New simpler menu with one big Play button", "💎 Exclusive and VIP things now cost 10 to 40 billion coins, power-ups 30 to 50 billion", "🎒 New players play straight away", "🔁 Admin: Forgot password? reset, with a recovery code", "👥 Accounts: every player has their own username, coins and things. Play as 2 players in 2 tabs", "👑 The admin logs in with a password", "🎵 New Music on/off button", "👤 Admin: see every account, pause or delete them", "👹 10,000 more jumpscares, each with its own scream", "😈 2,000 more troll sections, and 2,000 more sections in every admin folder", "🛒 1,000 more admin shops: material shops, admin world shops and more", "🔥 700 more admin abuse sections with 700 things each", "👹 1,000 more jumpscares and 😈 1,000 more trolls", "😈 700 more troll sections: every animal eats them in 700 creepy colours, 700 trolls in each section, plus troll packs, tilts, zooms and earthquakes", "😱 Animal jumpscares: the real animal leaps out, fills the screen and eats you, each with its own horror scream", "🪣 Falling admin abuse: you go to the home screen and catch it with a bucket", "🎈 New admin abuse: balloon pop, bubbles, whack-a-coin, shooting stars, piñata, treasure chests, tap race and catch the golden thing", "🔄 Admin Looks & swaps has a Reset button", "✨ Admin: type anything you want to happen in the search, like \"spawn a tree in front of everyone\", and press Do it", "🌟 1,000 mega admin sections with 700 things each", "🎖️ 600 ranks! Beginner at 100 points, all the way to Almost Owner at 1 quadrillion", "💰 Exclusive and VIP pets now cost 10 to 40 billion", "🐙 Admin animals cost from 1 coin up to 500 trillion", "💥 600 giant admin sections with 1,600 things each", "🎤 24 new songs with real tunes and drums: Taco Tuesday Shuffle, Pizza Party Polka, Summer Road Trip and more", "👑 12 epic admin songs like Kraken Rising and Throne of the Owner", "🛒 New Admin shop: 1,600 shops of one kind each, with 1,000 things in every shop", "🐙 Admin pets with 10 cool admin worlds", "🔑 Your login and progress save to your account by themselves, so you stay logged in", "🔎 Admin: search anything you want to happen and do it", "🛒 Admin shop: 600 sections of admin-only things, with the kraken, hydra, leviathan and more", "🔑 You stay logged in on this device", "🏅 Tap your rank to see every rank", "💀 VS AI is harder, with a new Extreme bot", "🐆 500 more animals: cheetah, moose, corgi, orca, narwhal, axolotl and lots more", "👑 600 more exclusive animals", "💎 600 more VIP animals", "🌍 Every animal takes you to its home: Arctic, savanna, jungle, forest, farm and 15 more", "🔑 Log in screen when you open the game", "🫶 New pet poses: on your back, hugging your leg, flying round you, standing on it", "🤲 Pick-up-able pets", "🏬 New Shop hub with every shop section", "🐾 600 more animals, 500 exclusive pets and 500 VIP pets", "🤗 Do things with your pet: carry it, put it on your shoulder, ride it, walk it… or get eaten!", "🐉 Real pets! Your pet stands next to your avatar, and you ride the big ones", "🎒 Inventory: everything you own in one place", "🐾 50 new pets", "👕 Avatar: 500 new styles, 500 VIP items and 400 more exclusives in every section", "🎁 8 new things on the menu: daily reward, lucky spin, quests, trivia, memory match, achievements, stats and trophy room", "🎖️ 60 ranks, from Rookie up to Almost Owner", "🏆 New leaderboards: most coins, best round and highest rank", "😱 Every monster now has its own scream from start to finish", "🧑 You can now say what you are on your profile (optional)", "🤖 VS AI: battle the computer for coins, next to VS", "🔊 Sounds for everything that pops up (cha-ching for gifts!)", "🎪 Big events from the owner: mystery doors, gift trains, rockets and more", "🎓 A tutorial that shows you around (tap 🎓 Tutorial any time)", "👑 The owner's name now shows at the top right", "👹 Every monster in the jumpscares has its own scream", "🛡️ The owner can now give players admin and VIP", "📂 Admin sections are sorted into groups"];
+  const BUILD = "2026-12-20.53";
+  const WHATS_NEW = ["🎲 Admin: no more \"same thing + a number\". Every numbered section now has a fun name and a random mix of all sorts of cool things", "✖️20 Admin has 20 times as many cool things: the new sections have 160,000 things each", "👻 Admin: 1,000 brand new jumpscares, in 😈 Trolls → 👻 1,000 new jumpscares", "💨 Admin: Disappear makes anyone's coins, gems or diamonds vanish, from 1 all the way to 10 googol. Poof, gone forever!", "🚀 Admin's biggest update ever: every folder now has 8,000 sections, new sections have 8,000 cool things each, plus 6,000 brand new trolls", "🫳 Admin: steal coins, gems or diamonds from anyone, from 1 all the way to 10 googol", "💰 Admin: give coins, gems or diamonds, anything from 1 all the way to 10 googol", "🏆 Beat the game by collecting 10 googol coins (a 1 with 101 zeros)! A giant sign tells you when you do", "🧑‍🏫 The tutorial now helps you the whole time you pack: how to pick up, drag, turn and drop every item, with tips", "🎓 The tutorial now has you press the real buttons: open the shop, help, ranks, gems and every section. There's no way to skip it or leave until it's done", "❓ Help → 🎓 Full tutorial plays the whole tutorial again, any time", "🎓 New players get a step-by-step tutorial: press Play, learn every button, turn and pack your first item, solve the bag, save, then a tour of the home screen", "🌍 The website is online! Log in with your username and password on any device, and play with everyone", "🔎 Admin: Players search finds usernames however you type them (spaces, capitals or not)", "🚧 Giant COMING SOON signs at the bottom of the home page and every menu tile", "🟢 Admin: see who is online right now", "💎 Every admin abuse now gives you coins, gems and diamonds. Tap 💎 to swap them for coins", "🔄 Double tap an item to turn it. No keyboard needed!", "👑 Type admin in Log in with a username, then your password, to log in as the admin", "✏️ Admin: edit any player's avatar and profile, pause or delete them", "▶ New simpler menu with one big Play button", "💎 Exclusive and VIP things now cost 10 to 40 billion coins, power-ups 30 to 50 billion", "🎒 New players play straight away", "🔁 Admin: Forgot password? reset, with a recovery code", "👥 Accounts: every player has their own username, coins and things. Play as 2 players in 2 tabs", "👑 The admin logs in with a password", "🎵 New Music on/off button", "👤 Admin: see every account, pause or delete them", "👹 10,000 more jumpscares, each with its own scream", "😈 2,000 more troll sections, and 2,000 more sections in every admin folder", "🛒 1,000 more admin shops: material shops, admin world shops and more", "🔥 700 more admin abuse sections with 700 things each", "👹 1,000 more jumpscares and 😈 1,000 more trolls", "😈 700 more troll sections: every animal eats them in 700 creepy colours, 700 trolls in each section, plus troll packs, tilts, zooms and earthquakes", "😱 Animal jumpscares: the real animal leaps out, fills the screen and eats you, each with its own horror scream", "🪣 Falling admin abuse: you go to the home screen and catch it with a bucket", "🎈 New admin abuse: balloon pop, bubbles, whack-a-coin, shooting stars, piñata, treasure chests, tap race and catch the golden thing", "🔄 Admin Looks & swaps has a Reset button", "✨ Admin: type anything you want to happen in the search, like \"spawn a tree in front of everyone\", and press Do it", "🌟 1,000 mega admin sections with 700 things each", "🎖️ 600 ranks! Beginner at 100 points, all the way to Almost Owner at 1 quadrillion", "💰 Exclusive and VIP pets now cost 10 to 40 billion", "🐙 Admin animals cost from 1 coin up to 500 trillion", "💥 600 giant admin sections with 1,600 things each", "🎤 24 new songs with real tunes and drums: Taco Tuesday Shuffle, Pizza Party Polka, Summer Road Trip and more", "👑 12 epic admin songs like Kraken Rising and Throne of the Owner", "🛒 New Admin shop: 1,600 shops of one kind each, with 1,000 things in every shop", "🐙 Admin pets with 10 cool admin worlds", "🔑 Your login and progress save to your account by themselves, so you stay logged in", "🔎 Admin: search anything you want to happen and do it", "🛒 Admin shop: 600 sections of admin-only things, with the kraken, hydra, leviathan and more", "🔑 You stay logged in on this device", "🏅 Tap your rank to see every rank", "💀 VS AI is harder, with a new Extreme bot", "🐆 500 more animals: cheetah, moose, corgi, orca, narwhal, axolotl and lots more", "👑 600 more exclusive animals", "💎 600 more VIP animals", "🌍 Every animal takes you to its home: Arctic, savanna, jungle, forest, farm and 15 more", "🔑 Log in screen when you open the game", "🫶 New pet poses: on your back, hugging your leg, flying round you, standing on it", "🤲 Pick-up-able pets", "🏬 New Shop hub with every shop section", "🐾 600 more animals, 500 exclusive pets and 500 VIP pets", "🤗 Do things with your pet: carry it, put it on your shoulder, ride it, walk it… or get eaten!", "🐉 Real pets! Your pet stands next to your avatar, and you ride the big ones", "🎒 Inventory: everything you own in one place", "🐾 50 new pets", "👕 Avatar: 500 new styles, 500 VIP items and 400 more exclusives in every section", "🎁 8 new things on the menu: daily reward, lucky spin, quests, trivia, memory match, achievements, stats and trophy room", "🎖️ 60 ranks, from Rookie up to Almost Owner", "🏆 New leaderboards: most coins, best round and highest rank", "😱 Every monster now has its own scream from start to finish", "🧑 You can now say what you are on your profile (optional)", "🤖 VS AI: battle the computer for coins, next to VS", "🔊 Sounds for everything that pops up (cha-ching for gifts!)", "🎪 Big events from the owner: mystery doors, gift trains, rockets and more", "🎓 A tutorial that shows you around (tap 🎓 Tutorial any time)", "👑 The owner's name now shows at the top right", "👹 Every monster in the jumpscares has its own scream", "🛡️ The owner can now give players admin and VIP", "📂 Admin sections are sorted into groups"];
   const NEW_MARKS = [["#petPoseRow", "poses"], ["[data-afold=\"🔑 Login\"]", "login"], ["[data-tab=\"hub\"]", "hub"], [".invBtn", "inv"], [".featRow", "feats"], ["#rankChip", "rank"], ["#boardBtn", "boards"], ["#pRole", "role"], [".btn.folder", "folders"], ["[data-atab=\"people\"]", "people"], [".vsAiBtn", "vsai"], ["[data-atab=\"abBig\"]", "big"], ["#tutBtn", "tut"], ["[data-atab=\"jumps\"]", "jumps"], ["[data-atab=\"admins\"]", "admins"], ["#adminTabs .secGroup", "groups"]];
   const HIDE_NEW = false; // the "NEW in Pack It" popup and NEW tags are switched off for now
   let newState = HIDE_NEW ? null : LS.get("packit.newState", null);
