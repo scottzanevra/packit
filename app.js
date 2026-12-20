@@ -1653,6 +1653,16 @@
     canAdmin = true; $("#adminBtn").hidden = false;
     ACC.adminGate(null, null).then(ok => ok && becomeOwner());
   }
+  // The admin can change a player's look and details. It reaches the player through acctctl and is applied once.
+  function applyAdminEdit(st) {
+    const e = st && st.edit; if (!e || !profile || !(e.at > LS.get("packit.adminEditAt", 0))) return;
+    LS.set("packit.adminEditAt", e.at);
+    if (e.avatar) profile.avatar = A.clean(e.avatar);
+    if (e.role != null) profile.role = String(e.role).slice(0, 30);
+    if (e.does != null) profile.does = String(e.does).slice(0, 40);
+    saveProfile(); renderProfile(); lastAuto = ""; autoSave(); postScore(true);
+    toast("✏️ The admin updated your profile");
+  }
   async function connectCloud() {
     if (!window.claude || !window.claude.use) return siteAdmin();
     try {
@@ -1666,8 +1676,9 @@
       await step(async () => { claudeOwner = !!(await u.isOwner()); });
       if (ACC.key) {
         // Paused or deleted by the admin? Checked now and watched while playing.
-        await step(async () => { const s = await db.doc("acctctl/" + ACC.key).get(); ACC.status(s.exists ? s.data() : null, db, cuid); });
-        step(async () => db.doc("acctctl/" + ACC.key).onSnapshot(s => ACC.status(s.exists ? s.data() : null, db, cuid)));
+        const onCtl = s => { const d = s.exists ? s.data() : null; ACC.status(d, db, cuid); if (!ACC.blocked) applyAdminEdit(d); };
+        await step(async () => onCtl(await db.doc("acctctl/" + ACC.key).get()));
+        step(async () => db.doc("acctctl/" + ACC.key).onSnapshot(onCtl));
         if (ACC.blocked) return;
         await step(async () => { const s = await db.doc("accounts/" + ACC.key).get(); if (!s.exists) await db.doc("accounts/" + ACC.key).set({ name: ACC.name, cuid, at: ACC.at || Date.now() }); });
         // The admin is one player: the first one the owner's Claude account plays as.
@@ -3897,7 +3908,22 @@
     return [];
   }
   /* ---------------- 👤 Accounts: every player made, with pause and delete ---------------- */
-  let accSub = false, accList = [], accCtl = {}, accQ = "";
+  let accSub = false, accList = [], accCtl = {}, accQ = "", accEdit = null;
+  // Changes one player's control doc without losing what's already in it (pause, edits).
+  async function ctlMerge(k, patch) { const ref = db.doc("acctctl/" + k); let old = {}; try { const s = await ref.get(); if (s.exists) old = { ...s.data() }; } catch {} await ref.set({ ...old, ...patch }); }
+  const AE_BASE = part => A.PARTS[part].list.filter(x => !x.t && !String(x.id).includes("~") && !String(x.id).includes("^"));
+  function accEditorHtml() {
+    const e = accEdit, a = accList.find(x => x.key === e.key) || { name: e.key };
+    const parts = Object.keys(A.PARTS).map(part => { const l = AE_BASE(part), cur = e.avatar[part], has = l.some(x => x.id === cur), curIt = A.PARTS[part].list.find(x => x.id === cur);
+      return `<label class="aeRow"><span>${esc(A.PARTS[part].name)}</span><select class="ain" data-aepart="${part}">${has || !curIt ? "" : `<option value="${esc(cur)}" selected>${esc(curIt.name)}</option>`}${l.map(x => `<option value="${esc(x.id)}" ${x.id === cur ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>`; }).join("");
+    return `<div class="accEditor"><div class="aePrev" id="aePrev">${A.draw(e.avatar, 170)}</div><div class="aeForm"><h3>✏️ Edit ${esc(a.name)}'s profile</h3>
+      <div class="aeParts">${parts}</div>
+      <div class="arow"><button class="btn" data-aerand="1">🎲 Random look</button><button class="btn" data-aedefault="1">↺ Default look</button></div>
+      <label class="aeRow"><span>What they are</span><select class="ain" id="aeRole">${[["", "Rather not say"], ...ROLES].map(([v, t]) => `<option value="${v}" ${e.role === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+      <label class="aeRow"><span>What they do</span><input class="ain" id="aeDoes" maxlength="40" value="${esc(e.does || "")}"></label>
+      <p class="muted">They see the change straight away if they're playing, or the next time they open the game. Usernames can't be changed.</p>
+      <div class="arow"><button class="btn pri" data-aesave="1">💾 Save changes</button><button class="btn" data-aecancel="1">Cancel</button></div></div></div>`;
+  }
   function subAccounts() {
     if (accSub || !db) return; accSub = true;
     const redraw = () => { if (adminTab === "accounts" && !$("#adminOv").hidden) renderAdmin(); };
@@ -3913,19 +3939,23 @@
     const adminK = (accCtl.__admin || {}).key || "", q = accQ.toLowerCase();
     const rows = accList.filter(a => a.name).sort((a, b) => (b.at || 0) - (a.at || 0)), paused = rows.filter(a => (accCtl[a.key] || {}).paused).length;
     const shown = rows.filter(a => !q || String(a.name).toLowerCase().includes(q));
-    return `<p class="muted">Every player who has made an account: <b>${rows.length.toLocaleString()}</b> players, ${paused} paused. <b>Pause</b> stops a player from playing until you un-pause them. <b>Delete</b> removes the player, their coins, things and score for good, and frees up their username.</p>
+    return (accEdit ? accEditorHtml() : "") + `<p class="muted">Every player who has made an account: <b>${rows.length.toLocaleString()}</b> players, ${paused} paused. <b>✏️ Edit</b> changes their avatar and details. <b>⏸️ Pause</b> stops them playing until you un-pause them. <b>🗑️ Delete</b> removes the player with their coins, things and score, so they have to start the whole game again with a new player.</p>
       <input id="accQ" class="ain" type="search" placeholder="Search players…" value="${esc(accQ)}" style="width:100%;margin:8px 0">
       <ul class="alist accRows">${shown.slice(0, 400).map(a => { const st = accCtl[a.key] || {}, pid = a.cuid + "_" + a.key, sc = players.find(p => p.id === pid), adm = a.key === adminK;
-        return `<li><span class="bav">${sc ? A.draw(sc.avatar) : "👤"}</span><span class="bname">${esc(String(a.name).slice(0, 16))}${adm ? " 👑" : ""}</span><small>${st.paused ? "⏸️ Paused" : "🟢 Active"} · joined ${new Date(a.at || 0).toLocaleDateString()}${sc ? ` · ${(+sc.best || 0).toLocaleString()} pts` : ""}${a.key === ACC.key ? " · this is you" : a.cuid === cuid ? " · 🧪 on your Claude account" : ""}</small>${adm ? `<small class="muted">The admin can't be paused or deleted</small>` : (st.paused ? `<button class="btn pri" data-accpause="${esc(a.key)}|0">▶️ Un-pause</button>` : `<button class="btn" data-accpause="${esc(a.key)}|1">⏸️ Pause</button>`) + `<button class="btn bad" data-accdel="${esc(a.key)}">🗑️ Delete</button>`}</li>`; }).join("") || `<li class="muted">${rows.length ? "No players match." : "No accounts yet. New players show up here as soon as they sign up."}</li>`}</ul>`;
+        return `<li><span class="bav">${sc ? A.draw(sc.avatar) : "👤"}</span><span class="bname">${esc(String(a.name).slice(0, 16))}${adm ? " 👑" : ""}</span><small>${st.paused ? "⏸️ Paused" : "🟢 Active"} · joined ${new Date(a.at || 0).toLocaleDateString()}${sc ? ` · ${(+sc.best || 0).toLocaleString()} pts` : ""}${a.key === ACC.key ? " · this is you" : a.cuid === cuid ? " · 🧪 on your Claude account" : ""}</small><button class="btn" data-accedit="${esc(a.key)}">✏️ Edit</button>${adm ? `<small class="muted">The admin can't be paused or deleted</small>` : (st.paused ? `<button class="btn pri" data-accpause="${esc(a.key)}|0">▶️ Un-pause</button>` : `<button class="btn" data-accpause="${esc(a.key)}|1">⏸️ Pause</button>`) + `<button class="btn bad" data-accdel="${esc(a.key)}">🗑️ Delete</button>`}</li>`; }).join("") || `<li class="muted">${rows.length ? "No players match." : "No accounts yet. New players show up here as soon as they sign up."}</li>`}</ul>`;
   }
+  // Keep what's typed in the editor if the list redraws while editing.
+  $("#adminOv").addEventListener("input", e => { if (accEdit && e.target.id === "aeDoes") accEdit.does = e.target.value; });
+  $("#adminOv").addEventListener("change", e => { if (accEdit && e.target.id === "aeRole") accEdit.role = e.target.value; const s = e.target.closest("[data-aepart]"); if (!s || !accEdit) return; accEdit.avatar[s.dataset.aepart] = s.value; const pv = $("#aePrev"); if (pv) pv.innerHTML = A.draw(accEdit.avatar, 170); });
+  $("#admPlayers").onclick = () => { adminTab = "accounts"; renderAdmin(); };
   let ADM_C = null;
   function renderAdmin() {
-    const secs0 = () => [["give", "🎁 Give"], ["troll", "😈 Troll"], ["jumps", "👹 Jumpscares"], ...ACTS.map(([k, n]) => [k, n]), ["battles", "⚔️ Battles"], ["players", "👥 Players"], ["accounts", "👤 Accounts"], ["admins", "🛡️ Admins"], ["stats", "📊 Stats"], ["codes", "🔑 Codes"], ["steal", "🫳 Steal"], ["abuse", "🔥 Admin abuse"], ["control", "🔑 Join a player's account"], ["people", "👥 People finder"], ...ACTS2.map(([k, n]) => [k, n])].filter(([k]) => k !== "admins" || isOwner);
-    const MAIN = ["give", "players", "people", "admins", "stats", "codes", "battles", "control", "steal"];
+    const secs0 = () => [["give", "🎁 Give"], ["troll", "😈 Troll"], ["jumps", "👹 Jumpscares"], ...ACTS.map(([k, n]) => [k, n]), ["battles", "⚔️ Battles"], ["players", "👥 Players"], ["accounts", "👤 Players: edit, pause, delete"], ["admins", "🛡️ Admins"], ["stats", "📊 Stats"], ["codes", "🔑 Codes"], ["steal", "🫳 Steal"], ["abuse", "🔥 Admin abuse"], ["control", "🔑 Join a player's account"], ["people", "👥 People finder"], ...ACTS2.map(([k, n]) => [k, n])].filter(([k]) => k !== "admins" || isOwner);
+    const MAIN = ["accounts", "give", "players", "people", "admins", "stats", "codes", "battles", "control", "steal"];
     const G0 = ["🙋 Me & players", "🌍 Everyone", "🎁 Give", "💎 VIP & vault gifts", "😈 Trolls", "🔥 Admin abuse", "🌪️ Storms", "🎨 Looks & swaps", "🎧 Skies & DJ", "🗣️ Messages", "🎉 Fun for players", "✨ Effects & takeovers"];
     const GORDER = ["🔑 Login", ...G0, "🛒 Admin shop", "💥 Giant sections", "🌟 Mega sections"];
     const kindOf = k => ACT[k] && ACT[k].kind;
-    const grp0 = k => FOLDER_OF.get(k) || (/^ash_/.test(k) ? "🛒 Admin shop" : /^mg_/.test(k) ? "💥 Giant sections" : /^mx_/.test(k) ? "🌟 Mega sections" : k === "control" || k === "accounts" || /^lg_/.test(k) ? "🔑 Login" : MAIN.includes(k) ? G0[0] : k === "everyone" || k === "company" ? G0[1] : kindOf(k) === "abuse" ? G0[5] : /^g[vx]_/.test(k) ? G0[3] : kindOf(k) === "shopGift" || kindOf(k) === "avGift" || kindOf(k) === "petRide" ? G0[2]
+    const grp0 = k => FOLDER_OF.get(k) || (/^ash_/.test(k) ? "🛒 Admin shop" : /^mg_/.test(k) ? "💥 Giant sections" : /^mx_/.test(k) ? "🌟 Mega sections" : k === "control" || /^lg_/.test(k) ? "🔑 Login" : MAIN.includes(k) ? G0[0] : k === "everyone" || k === "company" ? G0[1] : kindOf(k) === "abuse" ? G0[5] : /^g[vx]_/.test(k) ? G0[3] : kindOf(k) === "shopGift" || kindOf(k) === "avGift" || kindOf(k) === "petRide" ? G0[2]
       : k === "troll" || k === "jumps" || ["tilt", "zoom", "shakes"].includes(kindOf(k)) || ["tilt", "zoom", "shakes"].includes(k) || kindOf(k) === "animalEat" || kindOf(k) === "trollPack" ? G0[4] : /^st_/.test(k) || k === "weather" ? G0[6] : ["filters", "petSwap", "charmSwap", "bagSwap"].includes(kindOf(k)) || ["filters", "bagSwap", "petSwap", "charmSwap"].includes(k) ? G0[7]
       : ["skyK", "djK"].includes(kindOf(k)) ? G0[8] : ["adminSays", "petSays"].includes(kindOf(k)) || ["adminSays", "petSays"].includes(k) ? G0[9] : ACTS.some(([id]) => id === k) ? G0[10] : G0[11]);
     const grp = k => { let v = GRP_CACHE.get(k); if (v === undefined) { v = grp0(k); GRP_CACHE.set(k, v); } return v; };
@@ -4163,7 +4193,23 @@
     const pqb = e.target.closest("[data-pq]"); if (pqb) { peopleQ = pqb.dataset.pq; return renderAdmin(); }
     const ap = e.target.closest("[data-accpause]");
     if (ap) { const [k, v] = ap.dataset.accpause.split("|"), a = accList.find(x => x.key === k), nm = a ? a.name : k;
-      db.doc("acctctl/" + k).set({ paused: v === "1", name: nm, at: Date.now() }).then(() => toast(v === "1" ? `⏸️ Paused ${nm}. They can't play until you un-pause them.` : `▶️ ${nm} can play again`)).catch(() => toast("Couldn't change that. Only the owner can."));
+      ctlMerge(k, { paused: v === "1", name: nm, at: Date.now() }).then(() => toast(v === "1" ? `⏸️ Paused ${nm}. They can't play until you un-pause them.` : `▶️ ${nm} can play again`)).catch(() => toast("Couldn't change that. Only the owner can."));
+      return; }
+    const aed = e.target.closest("[data-accedit]");
+    if (aed) { const k = aed.dataset.accedit, a = accList.find(x => x.key === k), sc = a && players.find(p => p.id === a.cuid + "_" + k);
+      accEdit = { key: k, avatar: A.clean(sc && sc.avatar ? sc.avatar : A.DEFAULT), role: (sc && sc.role) || "", does: (sc && sc.does) || "" };
+      renderAdmin(); $("#adminBody").scrollTop = 0; return; }
+    if (e.target.closest("[data-aecancel]")) { accEdit = null; return renderAdmin(); }
+    if (e.target.closest("[data-aerand]") && accEdit) { Object.keys(A.PARTS).forEach(part => { const l = AE_BASE(part).filter(x => part === "body" || x.id !== "none" || Math.random() < .5); accEdit.avatar[part] = l[Math.floor(Math.random() * l.length)].id; }); return renderAdmin(); }
+    if (e.target.closest("[data-aedefault]") && accEdit) { accEdit.avatar = A.clean(A.DEFAULT); return renderAdmin(); }
+    if (e.target.closest("[data-aesave]") && accEdit) {
+      const ed = accEdit, a = accList.find(x => x.key === ed.key), edit = { at: Date.now(), avatar: { ...ed.avatar }, role: $("#aeRole").value, does: $("#aeDoes").value.trim().slice(0, 40) };
+      (async () => { try {
+        await ctlMerge(ed.key, { edit, name: a ? a.name : ed.key });
+        if (a) { const pid = a.cuid + "_" + ed.key, sc = players.find(p => p.id === pid); if (sc) { const nw = { ...sc, avatar: edit.avatar, role: edit.role, does: edit.does }; delete nw.id; await db.doc("scores/" + pid).set(nw).catch(() => {}); Object.assign(sc, { avatar: edit.avatar, role: edit.role, does: edit.does }); } }
+        if (ed.key === ACC.key) applyAdminEdit({ edit });
+        accEdit = null; toast(`✏️ Saved ${a ? a.name : ed.key}'s profile`); renderAdmin();
+      } catch { toast("Couldn't save that profile."); } })();
       return; }
     const adl = e.target.closest("[data-accdel]");
     if (adl) { const k = adl.dataset.accdel, a = accList.find(x => x.key === k); if (!a) return;
@@ -4290,8 +4336,8 @@
 
   /* ---------------- updates: "Updating…", then NEW highlights ---------------- */
   // Each time the game gets new stuff, BUILD changes and WHATS_NEW / NEW_MARKS list it.
-  const BUILD = "2026-12-20.30";
-  const WHATS_NEW = ["▶ New simpler menu with one big Play button", "🪙 Fairer prices: every item can now be bought by playing", "🎒 New players play straight away", "🔁 Admin: Forgot password? reset, with a recovery code", "👥 Accounts: every player has their own username, coins and things. Play as 2 players in 2 tabs", "👑 The admin logs in with a password", "🎵 New Music on/off button", "👤 Admin: see every account, pause or delete them", "👹 10,000 more jumpscares, each with its own scream", "😈 2,000 more troll sections, and 2,000 more sections in every admin folder", "🛒 1,000 more admin shops: material shops, admin world shops and more", "🔥 700 more admin abuse sections with 700 things each", "👹 1,000 more jumpscares and 😈 1,000 more trolls", "😈 700 more troll sections: every animal eats them in 700 creepy colours, 700 trolls in each section, plus troll packs, tilts, zooms and earthquakes", "😱 Animal jumpscares: the real animal leaps out, fills the screen and eats you, each with its own horror scream", "🪣 Falling admin abuse: you go to the home screen and catch it with a bucket", "🎈 New admin abuse: balloon pop, bubbles, whack-a-coin, shooting stars, piñata, treasure chests, tap race and catch the golden thing", "🔄 Admin Looks & swaps has a Reset button", "✨ Admin: type anything you want to happen in the search, like \"spawn a tree in front of everyone\", and press Do it", "🌟 1,000 mega admin sections with 700 things each", "🎖️ 600 ranks! Beginner at 100 points, all the way to Almost Owner at 1 quadrillion", "💰 Exclusive and VIP pets now cost 10 to 40 billion", "🐙 Admin animals cost from 1 coin up to 500 trillion", "💥 600 giant admin sections with 1,600 things each", "🎤 24 new songs with real tunes and drums: Taco Tuesday Shuffle, Pizza Party Polka, Summer Road Trip and more", "👑 12 epic admin songs like Kraken Rising and Throne of the Owner", "🛒 New Admin shop: 1,600 shops of one kind each, with 1,000 things in every shop", "🐙 Admin pets with 10 cool admin worlds", "🔑 Your login and progress save to your account by themselves, so you stay logged in", "🔎 Admin: search anything you want to happen and do it", "🛒 Admin shop: 600 sections of admin-only things, with the kraken, hydra, leviathan and more", "🔑 You stay logged in on this device", "🏅 Tap your rank to see every rank", "💀 VS AI is harder, with a new Extreme bot", "🐆 500 more animals: cheetah, moose, corgi, orca, narwhal, axolotl and lots more", "👑 600 more exclusive animals", "💎 600 more VIP animals", "🌍 Every animal takes you to its home: Arctic, savanna, jungle, forest, farm and 15 more", "🔑 Log in screen when you open the game", "🫶 New pet poses: on your back, hugging your leg, flying round you, standing on it", "🤲 Pick-up-able pets", "🏬 New Shop hub with every shop section", "🐾 600 more animals, 500 exclusive pets and 500 VIP pets", "🤗 Do things with your pet: carry it, put it on your shoulder, ride it, walk it… or get eaten!", "🐉 Real pets! Your pet stands next to your avatar, and you ride the big ones", "🎒 Inventory: everything you own in one place", "🐾 50 new pets", "👕 Avatar: 500 new styles, 500 VIP items and 400 more exclusives in every section", "🎁 8 new things on the menu: daily reward, lucky spin, quests, trivia, memory match, achievements, stats and trophy room", "🎖️ 60 ranks, from Rookie up to Almost Owner", "🏆 New leaderboards: most coins, best round and highest rank", "😱 Every monster now has its own scream from start to finish", "🧑 You can now say what you are on your profile (optional)", "🤖 VS AI: battle the computer for coins, next to VS", "🔊 Sounds for everything that pops up (cha-ching for gifts!)", "🎪 Big events from the owner: mystery doors, gift trains, rockets and more", "🎓 A tutorial that shows you around (tap 🎓 Tutorial any time)", "👑 The owner's name now shows at the top right", "👹 Every monster in the jumpscares has its own scream", "🛡️ The owner can now give players admin and VIP", "📂 Admin sections are sorted into groups"];
+  const BUILD = "2026-12-20.31";
+  const WHATS_NEW = ["✏️ Admin: edit any player's avatar and profile, pause or delete them", "▶ New simpler menu with one big Play button", "🪙 Fairer prices: every item can now be bought by playing", "🎒 New players play straight away", "🔁 Admin: Forgot password? reset, with a recovery code", "👥 Accounts: every player has their own username, coins and things. Play as 2 players in 2 tabs", "👑 The admin logs in with a password", "🎵 New Music on/off button", "👤 Admin: see every account, pause or delete them", "👹 10,000 more jumpscares, each with its own scream", "😈 2,000 more troll sections, and 2,000 more sections in every admin folder", "🛒 1,000 more admin shops: material shops, admin world shops and more", "🔥 700 more admin abuse sections with 700 things each", "👹 1,000 more jumpscares and 😈 1,000 more trolls", "😈 700 more troll sections: every animal eats them in 700 creepy colours, 700 trolls in each section, plus troll packs, tilts, zooms and earthquakes", "😱 Animal jumpscares: the real animal leaps out, fills the screen and eats you, each with its own horror scream", "🪣 Falling admin abuse: you go to the home screen and catch it with a bucket", "🎈 New admin abuse: balloon pop, bubbles, whack-a-coin, shooting stars, piñata, treasure chests, tap race and catch the golden thing", "🔄 Admin Looks & swaps has a Reset button", "✨ Admin: type anything you want to happen in the search, like \"spawn a tree in front of everyone\", and press Do it", "🌟 1,000 mega admin sections with 700 things each", "🎖️ 600 ranks! Beginner at 100 points, all the way to Almost Owner at 1 quadrillion", "💰 Exclusive and VIP pets now cost 10 to 40 billion", "🐙 Admin animals cost from 1 coin up to 500 trillion", "💥 600 giant admin sections with 1,600 things each", "🎤 24 new songs with real tunes and drums: Taco Tuesday Shuffle, Pizza Party Polka, Summer Road Trip and more", "👑 12 epic admin songs like Kraken Rising and Throne of the Owner", "🛒 New Admin shop: 1,600 shops of one kind each, with 1,000 things in every shop", "🐙 Admin pets with 10 cool admin worlds", "🔑 Your login and progress save to your account by themselves, so you stay logged in", "🔎 Admin: search anything you want to happen and do it", "🛒 Admin shop: 600 sections of admin-only things, with the kraken, hydra, leviathan and more", "🔑 You stay logged in on this device", "🏅 Tap your rank to see every rank", "💀 VS AI is harder, with a new Extreme bot", "🐆 500 more animals: cheetah, moose, corgi, orca, narwhal, axolotl and lots more", "👑 600 more exclusive animals", "💎 600 more VIP animals", "🌍 Every animal takes you to its home: Arctic, savanna, jungle, forest, farm and 15 more", "🔑 Log in screen when you open the game", "🫶 New pet poses: on your back, hugging your leg, flying round you, standing on it", "🤲 Pick-up-able pets", "🏬 New Shop hub with every shop section", "🐾 600 more animals, 500 exclusive pets and 500 VIP pets", "🤗 Do things with your pet: carry it, put it on your shoulder, ride it, walk it… or get eaten!", "🐉 Real pets! Your pet stands next to your avatar, and you ride the big ones", "🎒 Inventory: everything you own in one place", "🐾 50 new pets", "👕 Avatar: 500 new styles, 500 VIP items and 400 more exclusives in every section", "🎁 8 new things on the menu: daily reward, lucky spin, quests, trivia, memory match, achievements, stats and trophy room", "🎖️ 60 ranks, from Rookie up to Almost Owner", "🏆 New leaderboards: most coins, best round and highest rank", "😱 Every monster now has its own scream from start to finish", "🧑 You can now say what you are on your profile (optional)", "🤖 VS AI: battle the computer for coins, next to VS", "🔊 Sounds for everything that pops up (cha-ching for gifts!)", "🎪 Big events from the owner: mystery doors, gift trains, rockets and more", "🎓 A tutorial that shows you around (tap 🎓 Tutorial any time)", "👑 The owner's name now shows at the top right", "👹 Every monster in the jumpscares has its own scream", "🛡️ The owner can now give players admin and VIP", "📂 Admin sections are sorted into groups"];
   const NEW_MARKS = [["#petPoseRow", "poses"], ["[data-afold=\"🔑 Login\"]", "login"], ["[data-tab=\"hub\"]", "hub"], [".invBtn", "inv"], [".featRow", "feats"], ["#rankChip", "rank"], ["#boardBtn", "boards"], ["#pRole", "role"], [".btn.folder", "folders"], ["[data-atab=\"people\"]", "people"], [".vsAiBtn", "vsai"], ["[data-atab=\"abBig\"]", "big"], ["#tutBtn", "tut"], ["[data-atab=\"jumps\"]", "jumps"], ["[data-atab=\"admins\"]", "admins"], ["#adminTabs .secGroup", "groups"]];
   const HIDE_NEW = false; // the "NEW in Pack It" popup and NEW tags are switched off for now
   let newState = HIDE_NEW ? null : LS.get("packit.newState", null);
