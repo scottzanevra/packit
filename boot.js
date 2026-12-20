@@ -97,15 +97,23 @@
         ${list.length ? `<div class="accList">${list.map(a => { const c = ctl[a.key] || {}; const here = openElsewhere(a.key);
           return `<button class="accP" data-acc="${esc(a.key)}"${c.paused ? " disabled" : ""}><b>${esc(a.name)}</b><small>${c.paused ? "⏸️ Paused by the admin" : here ? "🟢 Playing in another tab" : a.admin ? "👑 Admin" : "Tap to play"}</small></button>`; }).join("")}</div>` : `<p class="muted">No players on this device yet.</p>`}
         <div class="accBtns"><button class="btn pri big" data-view="new">✨ New player</button><button class="btn" data-view="login">🔑 Log in with a username</button></div>${TIP}`;
+    } else if (view === "adminpw") {
+      body = `<h2>👑 Admin log in</h2><p class="muted">Type the admin password to play as <b>${esc(adm.name)}</b> with admin powers.</p>
+        <input id="admPw" class="ain" type="password" autocomplete="current-password" placeholder="Admin password" aria-label="Admin password">
+        <label class="accRem"><input type="checkbox" id="admRem" checked> Remember me on this device for 24 hours</label>
+        <p class="accCheck" id="accCheck" aria-live="polite"></p>
+        <div class="accBtns"><button class="btn pri big" data-admgo="1">Log in as admin</button><button class="btn" data-view="login">← Back</button></div>
+        <button class="btn accLink" data-admforgot="1">Forgot password?</button>`;
     } else {
       const isNew = view === "new";
       body = `<h2>${isNew ? "✨ New player" : "🔑 Log in"}</h2>
-        <p class="muted">${isNew ? "Make up a username. Don't use your real name. It must be one nobody else has, and it has to be friendly." : "Type the username of a player you made before on this Claude account."}</p>
+        <p class="muted">${isNew ? "Make up a username. Don't use your real name. It must be one nobody else has, and it has to be friendly." : "Type the username of a player you made before on this Claude account. Are you the admin? Type <b>admin</b>."}</p>
         <input id="accName" class="ain" maxlength="16" autocomplete="off" spellcheck="false" placeholder="e.g. NeonPacker42" aria-label="Username">
         <p class="accCheck" id="accCheck" aria-live="polite"></p>
         <div class="accBtns"><button class="btn pri big" data-go="1">${isNew ? "Make my player" : "Log in"}</button><button class="btn" data-view="pick">← Back</button></div>`;
     }
     o.innerHTML = `<div class="card accCard" role="dialog" aria-modal="true">${body}</div>`;
+    if ($("#admPw")) setTimeout(() => $("#admPw").focus(), 30);
     const inp = $("#accName"); if (inp) { inp.oninput = () => liveCheck(inp.value); setTimeout(() => inp.focus(), 30); }
     if (view === "pick") markPaused();
   }
@@ -141,6 +149,8 @@
       } catch (e) { busy = false; console.warn(e); return say("Couldn't save that name. Check your internet and try again."); }
       busy = false; return begin(key);
     }
+    // Typing "admin" logs in to the admin's player, after the admin password.
+    if (key === "admin" || key === "administrator") return adminLogin();
     // Log in to a player made before.
     if (findAcc(key)) return pick(key);
     busy = true; say("Looking for that player…", true);
@@ -156,6 +166,45 @@
       saveAcc({ key, name: a.name || n, at: a.at || Date.now() }); begin(key);
     } catch { say("Couldn't check that. Try again."); }
   }
+  let adm = null, admFails = 0, admLock = 0;
+  async function adminLogin() {
+    busy = true; say("Finding the admin…", true);
+    const c = await cloud(); let key = "", name = "", rec = null;
+    try {
+      if (c) {
+        const s = await c.db.doc("acctctl/__admin").get(); key = s.exists ? (s.data() || {}).key || "" : "";
+        if (!key) { busy = false; return say("There's no admin yet. The game's owner becomes the admin the first time they play."); }
+        const a = await c.db.doc("accounts/" + key).get(), ad = a.exists ? a.data() || {} : {};
+        if (ad.cuid && ad.cuid !== c.cuid) { busy = false; return say("Only the game's owner can log in as admin."); }
+        name = ad.name || key;
+        rec = (await c.db.doc(`data/users/${c.cuid}/adminpw`).get()).data() || null;
+      } else {
+        const cfg = window.PACKIT_ADMIN;
+        if (!cfg || !cfg.hash) { busy = false; return say("This website doesn't have an admin yet."); }
+        key = cfg.key; name = cfg.name || cfg.key; const loc = raw.get("packit.adminpwLocal", null); rec = loc && loc.hash ? loc : cfg;
+      }
+    } catch (e) { console.warn(e); busy = false; return say("Couldn't check that. Try again."); }
+    busy = false; adm = { key, name, rec };
+    // No password made yet: go in, and the game asks the owner to make one.
+    if (!rec || !rec.hash) return enterAdmin(false);
+    view = "adminpw"; note = ""; render();
+  }
+  function enterAdmin(ok, rem) {
+    if (!findAcc(adm.key)) saveAcc({ key: adm.key, name: adm.name, at: Date.now(), admin: true });
+    if (ok) raw.set("packit.adminOk", { key: adm.key, until: Date.now() + (rem ? 864e5 : 3e5) }); else raw.del("packit.adminOk");
+    begin(adm.key);
+  }
+  async function adminGo() {
+    if (busy || !adm) return;
+    if (Date.now() < admLock) return say(`Too many tries. Wait ${Math.ceil((admLock - Date.now()) / 1000)} seconds.`);
+    const pw = $("#admPw").value; if (!pw) return say("Type the admin password.");
+    if (!window.crypto || !crypto.subtle) return say("This browser can't check passwords.");
+    busy = true; say("Checking…", true);
+    let good = false; try { good = await hashPw(pw, unb64(adm.rec.salt), adm.rec.iter || 150000) === adm.rec.hash; } catch {}
+    busy = false;
+    if (!good) { $("#admPw").value = ""; if (++admFails >= 5) { admFails = 0; admLock = Date.now() + 60000; return say("Wrong 5 times. Wait 1 minute."); } return say("Wrong password."); }
+    enterAdmin(true, $("#admRem").checked);
+  }
   function pick(key) {
     const c = ctl[key] || {};
     if (c.paused) { note = "⏸️ That player is paused by the admin."; return render(); }
@@ -165,8 +214,10 @@
     const a = e.target.closest("[data-acc]"); if (a) return pick(a.dataset.acc);
     const v = e.target.closest("[data-view]"); if (v) { view = v.dataset.view; note = ""; return render(); }
     if (e.target.closest("[data-go]")) return go();
+    if (e.target.closest("[data-admgo]")) return adminGo();
+    if (e.target.closest("[data-admforgot]") && adm) { sessionStorage.setItem("packit.gateForgot", "1"); return enterAdmin(false); }
   }
-  function onKey(e) { if (e.key === "Enter" && e.target.id === "accName") go(); }
+  function onKey(e) { if (e.key === "Enter" && e.target.id === "accName") go(); if (e.key === "Enter" && e.target.id === "admPw") adminGo(); }
 
   /* ---------------- start the game as one player ---------------- */
   let started = false;
@@ -211,6 +262,8 @@
       try { rec = path ? (await db.doc(path).get()).data() || null : raw.get("packit.adminpwLocal", null) || (window.PACKIT_ADMIN && window.PACKIT_ADMIN.hash ? window.PACKIT_ADMIN : null); } catch { rec = null; }
       const store = async r => { if (path) await db.doc(path).set(r); else raw.set("packit.adminpwLocal", r); rec = r; };
       let fails = 0, lockUntil = 0, mode = !rec || !rec.hash ? "set" : "login";
+      if (mode === "login" && sessionStorage.getItem("packit.gateForgot")) mode = "forgot";
+      sessionStorage.removeItem("packit.gateForgot");
       const locked = () => Date.now() < lockUntil ? `Too many tries. Wait ${Math.ceil((lockUntil - Date.now()) / 1000)} seconds.` : "";
       const miss = msg => { fails++; if (fails >= 5) { lockUntil = Date.now() + 60000; fails = 0; return say("Wrong 5 times. Wait 1 minute."); } return say(msg); };
       const remember = () => { const r = $("#pwRem"); if (!r || r.checked) raw.set("packit.adminOk", { key: PackAcc.key, until: Date.now() + 864e5 }); else raw.del("packit.adminOk"); };
