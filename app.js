@@ -1019,6 +1019,7 @@
 
   function rotateItem(i) {
     if (S.done || i < 0) return;
+    window.__tutRot = (window.__tutRot || 0) + 1;
     const before = snap(), nr = (S.rot[i] + 1) % 4;
     const p = S.place[i];
     if (p) {
@@ -1603,7 +1604,8 @@
     ["skin", "hairCol", "eyes", "top", "topCol", "bottom", "shoes"].forEach(part => { const l = A.PARTS[part].list.filter(x => x.price === 0); if (l.length) look[part] = l[Math.floor(Math.random() * l.length)].id; });
     profile = { name: ACC.name || "Player", avatar: look, role: "", does: "", fav: "" };
     saveProfile(); renderProfile(); LS.set("packit.needSetup", true); LS.set("packit.seenHelp", true); LS.set("packit.tutMenu", true);
-    setTimeout(() => { toast(`👋 Hi ${profile.name}! Let's pack your first bag.`); startMode(LS.get("packit.lastMode", "easy")); }, 400);
+    LS.set("packit.firstTut", 0); LS.set("packit.tutGame", true); LS.set("packit.tutMenu2", true);
+    setTimeout(() => { toast(`👋 Hi ${profile.name}! Let's learn how to play.`); firstTutorial(); }, 400);
   }
   const SU_SKIP = () => (ACC.key ? [0, 2] : []);
   const suVisible = () => [0, 1, 2, 3, 4, 5, 6, 7].filter(i => !SU_SKIP().includes(i));
@@ -1781,6 +1783,7 @@
     if (db && uid && !ACC.blocked) { try { await db.doc(ud("save")).set(c); cloud = true; } catch {} }
     saving = false;
     sfx.snap();
+    window.__tutSaved = true;
     toast(cloud ? "Game saved to your account" : "Game saved on this device");
     if ($("#game").hidden) renderMenu();
   }
@@ -4426,12 +4429,128 @@
     addEventListener("resize", draw);
     requestAnimationFrame(draw);
   }
+
+  /* ---------------- first-time tutorial: must be finished, shows once ---------------- */
+  const FT = [
+    { at: "#playBig", say: "👋 Welcome to Pack It! Press <b>Play</b> to start your first trip.", allow: "#playBig", done: () => !$("#game").hidden && S && S.puzzle && $("#loading").hidden },
+    { at: ".hud .trip", say: "This is your trip. Everything on the shelf has to go in this trip's backpack." },
+    { at: "#round", say: "Your round. Every round you pack, the next bag gets a bit bigger." },
+    { at: "#score", say: "Your points. Pack fast with few moves for more points." },
+    { at: "#time", say: "Your time. The clock starts when you begin packing." },
+    { at: "#moves", say: "How many moves you've made." },
+    { at: "#undo", say: "↩️ <b>Undo</b> takes back your last move." },
+    { at: "#rotate", say: "🔄 <b>Rotate</b> turns the item you picked. You can also double tap an item, or press R." },
+    { at: "#hint", say: "💡 <b>Hint</b>: stuck? A hint packs one item in the right spot for you." },
+    { at: "#reset", say: "Start this trip again from the beginning." },
+    { at: "#shopBtn2", say: "🛒 The <b>Shop</b>: spend your coins on backpacks, pets, power-ups and more." },
+    { at: "#saveBtn", say: "💾 <b>Save</b> keeps your progress safe." },
+    { at: "#helpBtn2", say: "❓ How to play, any time you forget." },
+    { at: "#musicTog2", say: "🎵 Music on or off." },
+    { at: "#mute", say: "🔊 Sounds on or off." },
+    { at: "#boosts", say: "⚡ Power-ups you buy in the shop show here." },
+    { at: "#back", say: "This takes you back to the home screen. Not yet though!" },
+    { at: "#shelf", say: "Your items are down here. <b>Pick one up</b>: tap it, or start dragging it.", allow: "#shelf,#grid,#bagwrap", act: 1, start: () => { FTs.rot = window.__tutRot || 0; }, done: () => S && (S.sel >= 0 || S.place.some(Boolean) || (window.__tutRot || 0) > FTs.rot) },
+    { at: "#rotate", say: "Now <b>turn it</b>! Press 🔄 Rotate, or double tap the item.", allow: "#rotate,#shelf,#grid,#bagwrap", act: 1, start: () => { FTs.rot = window.__tutRot || 0; }, done: () => (window.__tutRot || 0) > FTs.rot },
+    { at: "#grid", say: "Now <b>put it in the backpack</b>: drag it from the bottom and drop it onto the bag.", allow: "#grid,#bagwrap,#shelf,#rotate", act: 1, done: () => S && S.place.some(Boolean) },
+    { note: true },
+    { solve: true, say: "Fill the whole backpack! Stuck? Press 💡 Hint.", block: "#back,#shopBtn2,#helpBtn2,#toMenu,#next", done: () => S && S.done },
+    { at: "#saveBtn", say: "🎉 You did it! Now press <b>Save</b> so your progress is saved.", allow: "#saveBtn", act: 1, start: () => { window.__tutSaved = false; }, done: () => window.__tutSaved },
+    { at: "#back", say: "Saved! Now press this to go back to the <b>home screen</b>.", allow: "#back", act: 1, done: () => !$("#menu").hidden },
+    { at: "#playBig", say: "This is the home screen. Press <b>Play</b> any time for your next trip." },
+    { at: ".moreModes > summary", say: "Want it harder, or a special trip like Japan or skiing? Pick it here." },
+    { at: "#rankChip", say: "Your rank. Win rounds to rank up. There are 600 ranks!" },
+    { at: ".avBtn.player", say: "This is you! Tap here to change your avatar." },
+    { at: "#menu .coins", say: "🪙 Your coins. You win coins for every bag you pack." },
+    { at: "#menu .gemPill", say: "💎 Gems and 💠 diamonds. Tap to swap them for coins." },
+    { at: "#shopBtn", say: "🛒 The Shop: backpacks, pets, music, power-ups and more." },
+    { at: "#musicTog", say: "🎵 Music on or off." },
+    { at: '[data-hub="social"]', say: "👥 Play with others: friends, VS battles, the Top 100 and codes." },
+    { at: '[data-hub="me"]', say: "🎒 My stuff: your inventory, badges and stats." },
+    { at: '[data-hub="fun"]', say: "🎁 Daily fun: a daily prize, a spin, quests and mini games." },
+    { at: '[data-hub="help"]', say: "❓ Help: how to play, and this tutorial again." },
+    { at: "#playBig", say: "That's everything! You're ready. Have fun packing! 🎒", last: 1 },
+  ];
+  const FTs = { i: -1, timer: 0, rot: 0 };
+  function ftAllowed(t) {
+    const st = FT[FTs.i]; if (!st) return true;
+    if (t.closest && t.closest("#tutTip,#tutNote,.toast")) return true;
+    // never block another pop-up (admin password, birthday, swap…): those sit above the tutorial
+    if (t.closest && t.closest('.overlay,[role="dialog"]:not(#tut),[aria-modal="true"]:not(#tut)')) return true;
+    if (st.solve) return !(t.closest && t.closest(st.block)) && !!(t.closest && t.closest("#game"));
+    return !!(st.allow && t.closest && t.closest(st.allow));
+  }
+  function ftBlock(e) {
+    if (FTs.i < 0) return;
+    if (ftAllowed(e.target)) return;
+    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation && e.stopImmediatePropagation();
+    if (e.type === "click") { const tip = $("#tutTip"); tip.classList.remove("ftShake"); void tip.offsetWidth; tip.classList.add("ftShake"); }
+  }
+  ["pointerdown", "mousedown", "touchstart", "click", "dblclick"].forEach(ev => document.addEventListener(ev, ftBlock, { capture: true, passive: false }));
+  function ftFinish() {
+    clearInterval(FTs.timer); FTs.i = -1; LS.set("packit.firstTut", "done"); LS.set("packit.seenHelp", true);
+    const ov = $("#tut"); ov.hidden = true; ov.classList.remove("ft", "ftSolve"); const n = $("#tutNote"); if (n) n.remove();
+    $("#tutTip").querySelector("[data-tut=skip]").hidden = false;
+    sfx.win && sfx.win(); toast("🎓 Tutorial done! Have fun packing.");
+  }
+  function ftGo(i) {
+    FTs.i = i; LS.set("packit.firstTut", i);
+    const st = FT[i]; if (!st) return ftFinish();
+    st.start && st.start();
+    const ov = $("#tut"), ring = $("#tutRing"), tip = $("#tutTip");
+    ov.hidden = false; ov.classList.add("ft"); ov.classList.toggle("ftSolve", !!st.solve);
+    const old = $("#tutNote"); if (old) old.remove();
+    if (st.note) {
+      ring.style.display = "none"; tip.style.display = "none";
+      const n = document.createElement("div"); n.id = "tutNote";
+      n.innerHTML = `<div class="ftCard"><div class="ftBig">🎒</div><h2>Your turn!</h2><p>You will have to try to solve this puzzle yourself. Fill the <b>full backpack</b> with your items at the bottom.</p><p>There is <b>one combination</b> for each one. Only one way makes everything fit!</p><p>Press <b>💾 Save</b> when done, so your progress is saved.</p><button class="btn pri" data-ftnote="1">OK, I'll try! ▶</button></div>`;
+      ov.appendChild(n); n.querySelector("[data-ftnote]").onclick = () => { sfx.pick(); ftGo(FTs.i + 1); };
+      return;
+    }
+    tip.style.display = ""; ring.style.display = st.solve ? "none" : "";
+    tip.querySelector("p").innerHTML = st.say;
+    const infoN = FT.filter(x => !x.act && !x.note && !x.solve && x !== FT[0]).length;
+    tip.querySelector("small").textContent = st.act || i === 0 ? "👆 Do it to carry on" : st.solve ? "🧩 Solve the puzzle" : `Tutorial: ${FT.slice(0, i + 1).filter(x => !x.act && !x.note && !x.solve && x !== FT[0]).length} of ${infoN}`;
+    tip.querySelector("[data-tut=skip]").hidden = true;
+    const nx = tip.querySelector("[data-tut=next]"); nx.hidden = !!(st.done || st.solve); nx.textContent = st.last ? "Let's play! 🎒" : "Next ▶";
+    ftDraw();
+  }
+  function ftDraw() {
+    const st = FT[FTs.i]; if (!st || st.note) return;
+    const ring = $("#tutRing"), tip = $("#tutTip");
+    if (st.solve) { tip.style.top = "8px"; tip.style.left = Math.max(8, innerWidth / 2 - tip.offsetWidth / 2) + "px"; return; }
+    const el = [...document.querySelectorAll(st.at)].find(x => x.getClientRects().length && !x.closest("[hidden]"));
+    if (!el) { ring.style.display = "none"; tip.style.top = "40%"; tip.style.left = Math.max(8, innerWidth / 2 - tip.offsetWidth / 2) + "px"; return; }
+    ring.style.display = "";
+    const r = el.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) { el.scrollIntoView({ block: "center" }); return; }
+    const pad = 12, key = [r.left, r.top, r.width, r.height].map(Math.round).join();
+    if (ring.dataset.k !== key) { ring.dataset.k = key; Object.assign(ring.style, { left: r.left - pad + "px", top: r.top - pad + "px", width: r.width + pad * 2 + "px", height: r.height + pad * 2 + "px" }); }
+    const below = r.bottom + pad + 12 + tip.offsetHeight < innerHeight;
+    tip.style.top = (below ? r.bottom + pad + 12 : Math.max(8, r.top - pad - 12 - tip.offsetHeight)) + "px";
+    tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2)) + "px";
+  }
+  function ftTick() {
+    const st = FT[FTs.i]; if (!st) return;
+    if (FTs.i > FT.indexOf(FT.find(x => x.solve)) && FTs.i < FT.findIndex(x => x.at === "#playBig" && FT.indexOf(x) > 0)) $("#win").hidden = true;
+    if (st.done && st.done()) { sfx.pick(); const was = FTs.i; FTs.i = -2; setTimeout(() => ftGo(was + 1), st.solve ? 1600 : 350); return; }
+    if (FTs.i >= 0) ftDraw();
+  }
+  function firstTutorial() {
+    if (FTs.i !== -1 && FTs.i !== undefined && FTs.i >= 0) return;
+    let at = LS.get("packit.firstTut", 0); if (at === "done") return;
+    // after a reload: start again from the right place
+    at = !$("#game").hidden && S && S.puzzle ? Math.max(1, Math.min(+at || 1, FT.findIndex(x => x.solve))) : 0;
+    $("#updOv") && ($("#updOv").hidden = true);
+    clearInterval(FTs.timer); FTs.timer = setInterval(ftTick, 250);
+    ftGo(at);
+  }
+  $("#tut").addEventListener("click", e => { const b = e.target.closest("[data-tut=next]"); if (!b || !$("#tut").classList.contains("ft")) return; e.stopImmediatePropagation(); const st = FT[FTs.i]; if (!st || st.done) return; sfx.pick(); ftGo(FTs.i + 1); }, true);
+  addEventListener("resize", () => FTs.i >= 0 && ftDraw());
   $("#tutBtn").onclick = () => { LS.set("packit.tutGame", false); runTour(MENU_STEPS, "packit.tutMenu2"); };
 
   /* ---------------- updates: "Updating…", then NEW highlights ---------------- */
   // Each time the game gets new stuff, BUILD changes and WHATS_NEW / NEW_MARKS list it.
-  const BUILD = "2026-12-20.41";
-  const WHATS_NEW = ["🌍 The website is online! Log in with your username and password on any device, and play with everyone", "🔎 Admin: Players search finds usernames however you type them (spaces, capitals or not)", "🚧 Giant COMING SOON signs at the bottom of the home page and every menu tile", "🟢 Admin: see who is online right now", "💎 Every admin abuse now gives you coins, gems and diamonds. Tap 💎 to swap them for coins", "🔄 Double tap an item to turn it. No keyboard needed!", "👑 Type admin in Log in with a username, then your password, to log in as the admin", "✏️ Admin: edit any player's avatar and profile, pause or delete them", "▶ New simpler menu with one big Play button", "💎 Exclusive and VIP things now cost 10 to 40 billion coins, power-ups 30 to 50 billion", "🎒 New players play straight away", "🔁 Admin: Forgot password? reset, with a recovery code", "👥 Accounts: every player has their own username, coins and things. Play as 2 players in 2 tabs", "👑 The admin logs in with a password", "🎵 New Music on/off button", "👤 Admin: see every account, pause or delete them", "👹 10,000 more jumpscares, each with its own scream", "😈 2,000 more troll sections, and 2,000 more sections in every admin folder", "🛒 1,000 more admin shops: material shops, admin world shops and more", "🔥 700 more admin abuse sections with 700 things each", "👹 1,000 more jumpscares and 😈 1,000 more trolls", "😈 700 more troll sections: every animal eats them in 700 creepy colours, 700 trolls in each section, plus troll packs, tilts, zooms and earthquakes", "😱 Animal jumpscares: the real animal leaps out, fills the screen and eats you, each with its own horror scream", "🪣 Falling admin abuse: you go to the home screen and catch it with a bucket", "🎈 New admin abuse: balloon pop, bubbles, whack-a-coin, shooting stars, piñata, treasure chests, tap race and catch the golden thing", "🔄 Admin Looks & swaps has a Reset button", "✨ Admin: type anything you want to happen in the search, like \"spawn a tree in front of everyone\", and press Do it", "🌟 1,000 mega admin sections with 700 things each", "🎖️ 600 ranks! Beginner at 100 points, all the way to Almost Owner at 1 quadrillion", "💰 Exclusive and VIP pets now cost 10 to 40 billion", "🐙 Admin animals cost from 1 coin up to 500 trillion", "💥 600 giant admin sections with 1,600 things each", "🎤 24 new songs with real tunes and drums: Taco Tuesday Shuffle, Pizza Party Polka, Summer Road Trip and more", "👑 12 epic admin songs like Kraken Rising and Throne of the Owner", "🛒 New Admin shop: 1,600 shops of one kind each, with 1,000 things in every shop", "🐙 Admin pets with 10 cool admin worlds", "🔑 Your login and progress save to your account by themselves, so you stay logged in", "🔎 Admin: search anything you want to happen and do it", "🛒 Admin shop: 600 sections of admin-only things, with the kraken, hydra, leviathan and more", "🔑 You stay logged in on this device", "🏅 Tap your rank to see every rank", "💀 VS AI is harder, with a new Extreme bot", "🐆 500 more animals: cheetah, moose, corgi, orca, narwhal, axolotl and lots more", "👑 600 more exclusive animals", "💎 600 more VIP animals", "🌍 Every animal takes you to its home: Arctic, savanna, jungle, forest, farm and 15 more", "🔑 Log in screen when you open the game", "🫶 New pet poses: on your back, hugging your leg, flying round you, standing on it", "🤲 Pick-up-able pets", "🏬 New Shop hub with every shop section", "🐾 600 more animals, 500 exclusive pets and 500 VIP pets", "🤗 Do things with your pet: carry it, put it on your shoulder, ride it, walk it… or get eaten!", "🐉 Real pets! Your pet stands next to your avatar, and you ride the big ones", "🎒 Inventory: everything you own in one place", "🐾 50 new pets", "👕 Avatar: 500 new styles, 500 VIP items and 400 more exclusives in every section", "🎁 8 new things on the menu: daily reward, lucky spin, quests, trivia, memory match, achievements, stats and trophy room", "🎖️ 60 ranks, from Rookie up to Almost Owner", "🏆 New leaderboards: most coins, best round and highest rank", "😱 Every monster now has its own scream from start to finish", "🧑 You can now say what you are on your profile (optional)", "🤖 VS AI: battle the computer for coins, next to VS", "🔊 Sounds for everything that pops up (cha-ching for gifts!)", "🎪 Big events from the owner: mystery doors, gift trains, rockets and more", "🎓 A tutorial that shows you around (tap 🎓 Tutorial any time)", "👑 The owner's name now shows at the top right", "👹 Every monster in the jumpscares has its own scream", "🛡️ The owner can now give players admin and VIP", "📂 Admin sections are sorted into groups"];
+  const BUILD = "2026-12-20.42";
+  const WHATS_NEW = ["🎓 New players get a step-by-step tutorial: press Play, learn every button, turn and pack your first item, solve the bag, save, then a tour of the home screen", "🌍 The website is online! Log in with your username and password on any device, and play with everyone", "🔎 Admin: Players search finds usernames however you type them (spaces, capitals or not)", "🚧 Giant COMING SOON signs at the bottom of the home page and every menu tile", "🟢 Admin: see who is online right now", "💎 Every admin abuse now gives you coins, gems and diamonds. Tap 💎 to swap them for coins", "🔄 Double tap an item to turn it. No keyboard needed!", "👑 Type admin in Log in with a username, then your password, to log in as the admin", "✏️ Admin: edit any player's avatar and profile, pause or delete them", "▶ New simpler menu with one big Play button", "💎 Exclusive and VIP things now cost 10 to 40 billion coins, power-ups 30 to 50 billion", "🎒 New players play straight away", "🔁 Admin: Forgot password? reset, with a recovery code", "👥 Accounts: every player has their own username, coins and things. Play as 2 players in 2 tabs", "👑 The admin logs in with a password", "🎵 New Music on/off button", "👤 Admin: see every account, pause or delete them", "👹 10,000 more jumpscares, each with its own scream", "😈 2,000 more troll sections, and 2,000 more sections in every admin folder", "🛒 1,000 more admin shops: material shops, admin world shops and more", "🔥 700 more admin abuse sections with 700 things each", "👹 1,000 more jumpscares and 😈 1,000 more trolls", "😈 700 more troll sections: every animal eats them in 700 creepy colours, 700 trolls in each section, plus troll packs, tilts, zooms and earthquakes", "😱 Animal jumpscares: the real animal leaps out, fills the screen and eats you, each with its own horror scream", "🪣 Falling admin abuse: you go to the home screen and catch it with a bucket", "🎈 New admin abuse: balloon pop, bubbles, whack-a-coin, shooting stars, piñata, treasure chests, tap race and catch the golden thing", "🔄 Admin Looks & swaps has a Reset button", "✨ Admin: type anything you want to happen in the search, like \"spawn a tree in front of everyone\", and press Do it", "🌟 1,000 mega admin sections with 700 things each", "🎖️ 600 ranks! Beginner at 100 points, all the way to Almost Owner at 1 quadrillion", "💰 Exclusive and VIP pets now cost 10 to 40 billion", "🐙 Admin animals cost from 1 coin up to 500 trillion", "💥 600 giant admin sections with 1,600 things each", "🎤 24 new songs with real tunes and drums: Taco Tuesday Shuffle, Pizza Party Polka, Summer Road Trip and more", "👑 12 epic admin songs like Kraken Rising and Throne of the Owner", "🛒 New Admin shop: 1,600 shops of one kind each, with 1,000 things in every shop", "🐙 Admin pets with 10 cool admin worlds", "🔑 Your login and progress save to your account by themselves, so you stay logged in", "🔎 Admin: search anything you want to happen and do it", "🛒 Admin shop: 600 sections of admin-only things, with the kraken, hydra, leviathan and more", "🔑 You stay logged in on this device", "🏅 Tap your rank to see every rank", "💀 VS AI is harder, with a new Extreme bot", "🐆 500 more animals: cheetah, moose, corgi, orca, narwhal, axolotl and lots more", "👑 600 more exclusive animals", "💎 600 more VIP animals", "🌍 Every animal takes you to its home: Arctic, savanna, jungle, forest, farm and 15 more", "🔑 Log in screen when you open the game", "🫶 New pet poses: on your back, hugging your leg, flying round you, standing on it", "🤲 Pick-up-able pets", "🏬 New Shop hub with every shop section", "🐾 600 more animals, 500 exclusive pets and 500 VIP pets", "🤗 Do things with your pet: carry it, put it on your shoulder, ride it, walk it… or get eaten!", "🐉 Real pets! Your pet stands next to your avatar, and you ride the big ones", "🎒 Inventory: everything you own in one place", "🐾 50 new pets", "👕 Avatar: 500 new styles, 500 VIP items and 400 more exclusives in every section", "🎁 8 new things on the menu: daily reward, lucky spin, quests, trivia, memory match, achievements, stats and trophy room", "🎖️ 60 ranks, from Rookie up to Almost Owner", "🏆 New leaderboards: most coins, best round and highest rank", "😱 Every monster now has its own scream from start to finish", "🧑 You can now say what you are on your profile (optional)", "🤖 VS AI: battle the computer for coins, next to VS", "🔊 Sounds for everything that pops up (cha-ching for gifts!)", "🎪 Big events from the owner: mystery doors, gift trains, rockets and more", "🎓 A tutorial that shows you around (tap 🎓 Tutorial any time)", "👑 The owner's name now shows at the top right", "👹 Every monster in the jumpscares has its own scream", "🛡️ The owner can now give players admin and VIP", "📂 Admin sections are sorted into groups"];
   const NEW_MARKS = [["#petPoseRow", "poses"], ["[data-afold=\"🔑 Login\"]", "login"], ["[data-tab=\"hub\"]", "hub"], [".invBtn", "inv"], [".featRow", "feats"], ["#rankChip", "rank"], ["#boardBtn", "boards"], ["#pRole", "role"], [".btn.folder", "folders"], ["[data-atab=\"people\"]", "people"], [".vsAiBtn", "vsai"], ["[data-atab=\"abBig\"]", "big"], ["#tutBtn", "tut"], ["[data-atab=\"jumps\"]", "jumps"], ["[data-atab=\"admins\"]", "admins"], ["#adminTabs .secGroup", "groups"]];
   const HIDE_NEW = false; // the "NEW in Pack It" popup and NEW tags are switched off for now
   let newState = HIDE_NEW ? null : LS.get("packit.newState", null);
@@ -4549,6 +4668,7 @@
     renderProfile();
     checkUpdate();
     if (!profile) quickStart();
+    else if (LS.get("packit.firstTut", "done") !== "done") setTimeout(firstTutorial, 600);
     else { birthdayCheck(); if (!LS.get("packit.seenHelp", false)) openHelp(); }
     connectCloud();
   }
